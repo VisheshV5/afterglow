@@ -21,7 +21,7 @@ update ag_members set user_id = 'u_' || id where user_id is null;`;
 
 const SCHEMA = path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.sql");
 
-export async function openDb(opts: { url?: string; dir?: string | null; schema?: string }): Promise<Db> {
+export async function openDb(opts: { url?: string; dir?: string | null; schema?: string; pool?: number }): Promise<Db> {
   let db: Db;
   if (opts.url) {
     const { default: postgres } = await import("postgres");
@@ -34,7 +34,7 @@ export async function openDb(opts: { url?: string; dir?: string | null; schema?:
       await admin.end();
     }
     const sql = postgres(opts.url, {
-      max: 5, prepare: false, ssl: local ? false : "require", onnotice: () => {},
+      max: opts.pool ?? 5, prepare: false, ssl: local ? false : "require", onnotice: () => {},
       ...(opts.schema ? { connection: { search_path: opts.schema.replace(/\W/g, "") } } : {}),
     });
     db = {

@@ -131,3 +131,13 @@ create table if not exists ag_push_subs (
 );
 create index if not exists ag_push_subs_user on ag_push_subs(user_id);
 alter table ag_push_subs enable row level security;
+
+-- Live events, so phones can poll for updates where a server can't hold a stream open (Vercel).
+create table if not exists ag_events (
+  id bigserial primary key,
+  group_id text not null references ag_groups(id) on delete cascade,
+  data jsonb not null,
+  at timestamptz not null default now()
+);
+create index if not exists ag_events_group on ag_events(group_id, id);
+alter table ag_events enable row level security;

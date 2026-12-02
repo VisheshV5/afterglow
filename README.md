@@ -18,39 +18,53 @@ A phone web app for friend groups. Open the link on any phone, tap **Share → A
 
 ```bash
 npm install
-npm run ag:start        # builds the app, serves on :4000
+npm start        # builds the app, serves on :4000
 ```
 
 The terminal prints two addresses: one for this computer, and one for phones on the same Wi-Fi.
 
 | Command | What it does |
 | --- | --- |
-| `npm run ag:start` | Build and run |
-| `npm run ag:dev` | Hot reload (Vite on :5174, server on :4000) |
-| `npm run ag:demo` | Run with the seeded demo crew "The Club" (code `GLOW26`) |
-| `npm run ag:demo:reset` | Wipe demo data so the next demo starts fresh |
-| `npm run ag:crowd -- 12 30` | Rehearsal: 12 fake guests join at the venue and take 30 photos |
-| `npm run ag:test` | Server checks: core loop, the seal, drops, demo, accounts, push, Supabase Storage |
-| `npm run ag:typecheck` | Type-check server and web |
+| `npm start` | Build and run |
+| `npm run dev` | Hot reload (Vite on :5174, server on :4000) |
+| `npm run demo` | Run with the seeded demo crew "The Club" (code `GLOW26`) |
+| `npm run demo:reset` | Wipe demo data so the next demo starts fresh |
+| `npm run crowd -- 12 30` | Rehearsal: 12 fake guests join at the venue and take 30 photos |
+| `npm test` | Server checks: core loop, the seal, drops, demo, accounts, push, Supabase Storage |
+| `npm run typecheck` | Type-check server and web |
 
 ## Supabase
 
-Without keys, Afterglow runs on an embedded Postgres in `afterglow/data/` and saves photos to disk. It's the same SQL, so switching over needs no code changes.
+Without keys, Afterglow runs on an embedded Postgres in `data/` and saves photos to disk. It's the same SQL, so switching over needs no code changes.
 
 1. Create a Supabase project.
-2. Copy `afterglow/.env.example` to `afterglow/.env` and fill it in:
+2. Copy `.env.example` to `.env` and fill it in:
    - `SUPABASE_DB_URL`: Project Settings → Database → Connection string (URI). The pooler on port 6543 works.
    - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: Project Settings → API.
-3. Run `npm run ag:start`. The schema (`server/schema.sql`) and a private `afterglow` storage bucket are created automatically.
+3. Run `npm start`. The schema (`server/schema.sql`) and a private `afterglow` storage bucket are created automatically.
 
 To check against a real Postgres before you switch, run the tests with `TEST_DATABASE_URL` set (each run uses its own throwaway schema):
 
 ```bash
 docker run -d --rm --name ag-pg -e POSTGRES_PASSWORD=pw -p 55432:5432 postgres:16-alpine
-TEST_DATABASE_URL=postgres://postgres:pw@localhost:55432/postgres npm run ag:test
+TEST_DATABASE_URL=postgres://postgres:pw@localhost:55432/postgres npm test
 ```
 
 The service role key stays on the server and is never sent to phones. Row level security is turned on for every table with no policies, so Supabase's public anon key can read nothing.
+
+## Deploy to Vercel
+
+Afterglow runs on Vercel as one serverless function plus the static app (`npm run vercel-build` writes `.vercel/output`). Supabase is required there, since functions have no disk.
+
+Set these environment variables in the Vercel project:
+
+| Variable | Value |
+| --- | --- |
+| `SUPABASE_DB_URL` | Supabase connection string. Use the **transaction pooler** (port 6543) for serverless. |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Project URL and the `sb_secret_…` key |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK`, `VAPID_SUBJECT` | Web Push keys. Generate once with `node scripts/vapid.ts` |
+
+On Vercel, live updates are polled every few seconds instead of streamed, and rolls develop on the next visit after their time. Cookies are marked Secure, and push works because the site is https.
 
 ## Security rules the server enforces
 
@@ -72,10 +86,10 @@ Phone browsers only allow GPS on https pages.
 
 ## Demo script (about 4 minutes)
 
-1. Run `npm run ag:demo:reset`, then `npm run ag:demo`. On the laptop, open `http://localhost:4000/#/demo`. This opens big screen mode as Alex, the host.
+1. Run `npm run demo:reset`, then `npm run demo`. On the laptop, open `http://localhost:4000/#/demo`. This opens big screen mode as Alex, the host.
 2. Put the laptop on the projector. The room scans the QR code and joins The Club.
 3. Click **Start tonight's roll**. Tell the room to shoot anything. The counter ticks up with a flash for each photo, and nobody sees a thing.
 4. Pitch while they shoot. On your phone, show the Map: the drop at Club Room is ready to open for everyone in the room.
 5. Click **Develop the roll**. The screen goes darkroom green and everyone's photos develop one by one.
 
-**Before the event:** test on the venue's Wi-Fi (some block phone-to-laptop traffic; a phone hotspot fixes it), plug the laptop in, and run `npm run ag:crowd` once as a rehearsal.
+**Before the event:** test on the venue's Wi-Fi (some block phone-to-laptop traffic; a phone hotspot fixes it), plug the laptop in, and run `npm run crowd` once as a rehearsal.

@@ -54,28 +54,66 @@ let source: EventSource | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 let liveFor = "";
-// One stream per crew: switching crews reconnects to the new crew's stream.
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let liveMode: Promise<"stream" | "poll"> | null = null;
+// The server says how it delivers live updates: a stream (always-on server) or polling (serverless).
+const mode = () => (liveMode ??= api<{ live?: "stream" | "poll" }>("/api/health").then((h) => h.live ?? "stream", () => "stream"));
+
+function deliver(e: LiveEvent) {
+  eventListeners.forEach((l) => l(e));
+  if (e.type === "hello") return;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(refresh, 150);
+}
+
+// One stream (or poll loop) per crew: switching crews reconnects to the new crew.
 export function startLive(groupId = liveFor) {
-  if (source && groupId === liveFor) return;
-  source?.close();
+  if ((source || pollTimer) && groupId === liveFor) return;
+  stopLive();
   liveFor = groupId;
+  void mode().then((m) => (liveFor === groupId ? (m === "poll" ? poll(groupId) : stream()) : undefined));
+}
+
+function stream() {
   source = new EventSource("/api/events");
-  source.onmessage = (m) => {
-    const e = JSON.parse(m.data) as LiveEvent;
-    eventListeners.forEach((l) => l(e));
-    if (e.type === "hello") return;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(refresh, 150);
-  };
+  source.onmessage = (m) => deliver(JSON.parse(m.data) as LiveEvent);
   source.onerror = () => {
     source?.close();
     source = null;
     setTimeout(() => startLive(), 3000);
   };
 }
+
+function poll(groupId: string) {
+  let after: number | null = null;
+  const tick = async () => {
+    if (liveFor !== groupId) return;
+    // Hidden tabs check rarely; open ones every few seconds.
+    const wait = document.hidden ? 30000 : 4000;
+    try {
+      const r = await api<{ events: LiveEvent[]; last: number }>(`/api/live${after == null ? "" : `?after=${after}`}`);
+      if (after != null) r.events.forEach(deliver);
+      after = r.last;
+    } catch {
+      /* offline or signed out: try again next tick */
+    }
+    if (liveFor === groupId) pollTimer = setTimeout(tick, wait);
+  };
+  pollTimer = setTimeout(tick, 0);
+  const wake = () => {
+    if (!document.hidden && liveFor === groupId && pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(tick, 0);
+    }
+  };
+  document.addEventListener("visibilitychange", wake);
+}
+
 export function stopLive() {
   source?.close();
   source = null;
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = null;
 }
 export function useLiveEvent(fn: (e: LiveEvent) => void) {
   const ref = useRef(fn);

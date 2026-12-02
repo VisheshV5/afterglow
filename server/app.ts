@@ -66,13 +66,32 @@ export function nextMorning(now = new Date()) {
 }
 
 // ---------- the app ----------
-export type Ctx = { db: Db; storage: Storage; hub: Hub; demo: boolean; publicUrl: () => string; webDir?: string; push?: Push };
+export type Ctx = {
+  db: Db; storage: Storage; hub: Hub; demo: boolean; publicUrl: () => string; webDir?: string; push?: Push;
+  // "stream": server-sent events (one long-running server). "poll": phones poll /api/live (serverless, e.g. Vercel).
+  live?: "stream" | "poll";
+  secureCookies?: boolean;
+};
 
 export function createApp(ctx: Ctx) {
   const { db, storage, hub } = ctx;
-  // Push never blocks or breaks a request.
-  const notify = (groupId: string, msg: PushMessage, exceptUserId?: string) => void ctx.push?.toGroup(groupId, msg, exceptUserId).catch(() => {});
-  const notifyUser = (userId: string, msg: PushMessage) => void ctx.push?.toUsers([userId], msg).catch(() => {});
+  // Background work (pushes, event log) never blocks or breaks a request, but settle() lets a
+  // serverless host wait for it before the function is frozen.
+  const pending = new Set<Promise<unknown>>();
+  const later = (p: Promise<unknown> | undefined) => {
+    if (!p) return;
+    const q: Promise<unknown> = p.catch(() => {}).finally(() => pending.delete(q));
+    pending.add(q);
+  };
+  const notify = (groupId: string, msg: PushMessage, exceptUserId?: string) => later(ctx.push?.toGroup(groupId, msg, exceptUserId));
+  const notifyUser = (userId: string, msg: PushMessage) => later(ctx.push?.toUsers([userId], msg));
+  // Live events go to open streams and, in poll mode, to a short-lived log phones read from.
+  const emit = (groupId: string, type: string, data: Record<string, unknown> = {}) => {
+    hub.emit(groupId, type, data);
+    if (ctx.live !== "poll") return;
+    later(db.q("insert into ag_events (group_id, data) values ($1, $2::jsonb)", [groupId, JSON.stringify({ type, ...data })]));
+    if (Math.random() < 0.05) later(db.q("delete from ag_events where at < now() - interval '1 day'"));
+  };
   const userOf = async (memberId: string) => (await db.q("select user_id from ag_members where id = $1", [memberId]))[0]?.user_id as string | undefined;
 
   // A session cookie (ag) identifies the person; a crew cookie (agg) picks which crew they're looking at.
@@ -87,8 +106,9 @@ export function createApp(ctx: Ctx) {
   const YEAR = 60 * 60 * 24 * 365;
   function cookies(res: http.ServerResponse, set: { session?: string | null; group?: string | null }) {
     const out: string[] = [];
-    if (set.session !== undefined) out.push(set.session ? `ag=${set.session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${YEAR}` : "ag=; Path=/; Max-Age=0");
-    if (set.group !== undefined) out.push(set.group ? `agg=${set.group}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${YEAR}` : "agg=; Path=/; Max-Age=0");
+    const sec = ctx.secureCookies ? "; Secure" : "";
+    if (set.session !== undefined) out.push(set.session ? `ag=${set.session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${YEAR}${sec}` : `ag=; Path=/; Max-Age=0${sec}`);
+    if (set.group !== undefined) out.push(set.group ? `agg=${set.group}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${YEAR}${sec}` : `agg=; Path=/; Max-Age=0${sec}`);
     res.setHeader("Set-Cookie", out);
   }
 
@@ -129,12 +149,12 @@ export function createApp(ctx: Ctx) {
         `update ag_haunts set visits = visits + 1, last_visit = now() where id = $1 and last_visit < now() - interval '${RULES.visitGapHours} hours' returning id`,
         [h.id],
       );
-      if (counted.length) hub.emit(groupId, "haunt");
+      if (counted.length) emit(groupId, "haunt");
       return h.id as string;
     }
     const hid = id();
     await db.q("insert into ag_haunts (id, group_id, name, lat, lng) values ($1,$2,$3,$4,$5)", [hid, groupId, nameIfNew.slice(0, 40), lat, lng]);
-    hub.emit(groupId, "haunt");
+    emit(groupId, "haunt");
     return hid;
   }
 
@@ -161,13 +181,13 @@ export function createApp(ctx: Ctx) {
     if (lastGathering.get(groupId) !== sig) {
       const before = lastGathering.get(groupId);
       lastGathering.set(groupId, sig);
-      hub.emit(groupId, "presence");
+      emit(groupId, "presence");
       // Tell the crew once when a gathering starts (not on every person who arrives).
       if (g && (!before || before === "none")) {
         const who = await db.q("select user_id from ag_members where id = any($1)", [g.memberIds]);
         const users = await db.q("select distinct user_id from ag_members where group_id = $1 and user_id is not null", [groupId]);
         const away = users.map((u: any) => u.user_id).filter((u: string) => !who.some((w: any) => w.user_id === u));
-        void ctx.push?.toUsers(away, { title: `${g.count} of the crew are together`, body: g.place ? `At ${g.place} right now.` : "Right now. Open the map to see where.", url: "/#/map", tag: `here-${groupId}` }).catch(() => {});
+        later(ctx.push?.toUsers(away, { title: `${g.count} of the crew are together`, body: g.place ? `At ${g.place} right now.` : "Right now. Open the map to see where.", url: "/#/map", tag: `here-${groupId}` }));
       }
     }
   }
@@ -175,7 +195,7 @@ export function createApp(ctx: Ctx) {
   async function developDue() {
     const done = await db.q("update ag_rolls set status = 'developed', developed_at = now() where status = 'open' and develops_at <= now() returning id, group_id, name");
     for (const r of done) {
-      hub.emit(r.group_id, "developed", { rollId: r.id, name: r.name });
+      emit(r.group_id, "developed", { rollId: r.id, name: r.name });
       notify(r.group_id, { title: `${r.name} developed`, body: "Your prints are ready. Go see them.", url: `/#/roll/${r.id}`, tag: `roll-${r.id}` });
     }
   }
@@ -275,7 +295,7 @@ export function createApp(ctx: Ctx) {
   };
   const need = (r: Req) => r.m!;
 
-  on("GET", "/api/health", async () => ({ ok: true, db: db.kind, storage: storage.kind, url: ctx.publicUrl() }), false);
+  on("GET", "/api/health", async () => ({ ok: true, db: db.kind, storage: storage.kind, url: ctx.publicUrl(), live: ctx.live ?? "stream" }), false);
 
   async function account(u: User | null) {
     if (!u) return null;
@@ -315,7 +335,7 @@ export function createApp(ctx: Ctx) {
     const name = cleanName(r.body.name);
     await db.q("update ag_users set name = $1 where id = $2", [name, r.u.id]);
     const groups = await db.q("update ag_members set name = $1 where user_id = $2 returning group_id", [name, r.u.id]);
-    for (const g of groups) hub.emit(g.group_id, "member");
+    for (const g of groups) emit(g.group_id, "member");
     return { ok: true };
   }, false);
 
@@ -381,7 +401,7 @@ export function createApp(ctx: Ctx) {
     cookies(res, { session: u.session, group: g.id });
     const [m] = await db.q<Member>("select * from ag_members where id = $1", [nm.id]);
     if (r.body.atVenue && (await setVenueLocation(m))) await afterMove(g.id);
-    hub.emit(g.id, "member");
+    emit(g.id, "member");
     return { ok: true };
   }, false);
 
@@ -419,7 +439,7 @@ export function createApp(ctx: Ctx) {
       await db.q("delete from ag_users where id = $1", [r.u!.id]);
       cookies(res, { session: null, group: null });
     } else cookies(res, { group: null });
-    hub.emit(m.group_id, "member");
+    emit(m.group_id, "member");
     return { ok: true, crewsLeft: left.n };
   });
 
@@ -440,7 +460,7 @@ export function createApp(ctx: Ctx) {
     const m = need(r);
     await db.q("update ag_members set ghost = $1 where id = $2", [!!r.body.on, m.id]);
     await afterMove(m.group_id);
-    hub.emit(m.group_id, "presence");
+    emit(m.group_id, "presence");
     return { ok: true };
   });
 
@@ -461,7 +481,7 @@ export function createApp(ctx: Ctx) {
     const hauntId = m.lat != null ? await visit(m.group_id, m.lat, m.lng!, name) : null;
     const rid = id();
     await db.q("insert into ag_rolls (id, group_id, name, host_id, develops_at, haunt_id) values ($1,$2,$3,$4,$5,$6)", [rid, m.group_id, name, m.id, developsAt, hauntId]);
-    hub.emit(m.group_id, "roll", { rollId: rid, by: m.name, byId: m.id, name });
+    emit(m.group_id, "roll", { rollId: rid, by: m.name, byId: m.id, name });
     notify(m.group_id, { title: `${m.name} started a roll`, body: `"${name}" is open. Every shot stays sealed until it develops.`, url: `/#/roll/${rid}`, tag: `roll-${rid}` }, r.u?.id);
     return { id: rid };
   });
@@ -495,7 +515,7 @@ export function createApp(ctx: Ctx) {
       throw e;
     }
     const [c] = await db.q("select count(*)::int as n, (select count(*)::int from ag_shots where roll_id = $1 and member_id = $2) as mine from ag_shots where roll_id = $1", [roll.id, m.id]);
-    hub.emit(m.group_id, "shot", { rollId: roll.id, count: c.n, by: m.name, color: m.color });
+    emit(m.group_id, "shot", { rollId: roll.id, count: c.n, by: m.name, color: m.color });
     return { count: c.n, mine: c.mine, left: RULES.shotsPerPerson - c.mine };
   });
 
@@ -505,7 +525,7 @@ export function createApp(ctx: Ctx) {
     if (roll.host_id !== m.id) throw new HttpError(403, "Only whoever started the roll can develop it early.");
     if (roll.status === "developed") return { ok: true };
     await db.q("update ag_rolls set status = 'developed', developed_at = now() where id = $1", [roll.id]);
-    hub.emit(m.group_id, "developed", { rollId: roll.id, name: roll.name });
+    emit(m.group_id, "developed", { rollId: roll.id, name: roll.name });
     notify(m.group_id, { title: `${roll.name} developed`, body: "Your prints are ready. Go see them.", url: `/#/roll/${roll.id}`, tag: `roll-${roll.id}` });
     return { ok: true };
   });
@@ -552,7 +572,7 @@ export function createApp(ctx: Ctx) {
     if (!s || s.group_id !== m.group_id) throw new HttpError(404, "Not found.");
     if (s.member_id !== m.id && s.host_id !== m.id) throw new HttpError(403, "You can only remove your own shots.");
     await db.q("update ag_shots set hidden = true where id = $1", [r.params.id]);
-    hub.emit(m.group_id, "shot");
+    emit(m.group_id, "shot");
     return { ok: true };
   });
 
@@ -579,7 +599,7 @@ export function createApp(ctx: Ctx) {
       "insert into ag_drops (id, group_id, member_id, note, place, lat, lng, photo_key, photo_type, haunt_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
       [did, m.group_id, m.id, note, place, m.lat, m.lng, photoKey, photoType, h?.id ?? null],
     );
-    hub.emit(m.group_id, "drop", { by: m.name, byId: m.id, place });
+    emit(m.group_id, "drop", { by: m.name, byId: m.id, place });
     notify(m.group_id, { title: `${m.name} left a drop`, body: `Somewhere at ${place}. Go there to open it.`, url: "/#/map", tag: `drop-${did}` }, r.u?.id);
     return { id: did };
   });
@@ -594,7 +614,7 @@ export function createApp(ctx: Ctx) {
       if (dist > RULES.dropUnlockMeters) throw new HttpError(403, `You're ${Math.round(dist)} m away. Get within ${RULES.dropUnlockMeters} m to open it.`);
       const fresh = await db.q("insert into ag_drop_opens (drop_id, member_id) values ($1,$2) on conflict do nothing returning drop_id", [d.id, m.id]);
       if (fresh.length) {
-        hub.emit(m.group_id, "opened", { dropId: d.id, by: m.name, authorId: d.member_id, place: d.place });
+        emit(m.group_id, "opened", { dropId: d.id, by: m.name, authorId: d.member_id, place: d.place });
         const author = await userOf(d.member_id);
         if (author) notifyUser(author, { title: `${m.name} found your drop`, body: `At ${d.place}.`, url: "/#/map", tag: `opened-${d.id}` });
       }
@@ -622,7 +642,7 @@ export function createApp(ctx: Ctx) {
     const [d] = await db.q("delete from ag_drops where id = $1 and member_id = $2 returning photo_key", [r.params.id, m.id]);
     if (!d) throw new HttpError(404, "Not found.");
     if (d.photo_key) await storage.del(d.photo_key).catch(() => {});
-    hub.emit(m.group_id, "drop");
+    emit(m.group_id, "drop");
     return { ok: true };
   });
 
@@ -632,7 +652,7 @@ export function createApp(ctx: Ctx) {
     const name = cleanName(r.body.name, 40);
     const ok = await db.q("update ag_haunts set name = $1 where id = $2 and group_id = $3 returning id", [name, r.params.id, m.group_id]);
     if (!ok.length) throw new HttpError(404, "Not found.");
-    hub.emit(m.group_id, "haunt");
+    emit(m.group_id, "haunt");
     return { ok: true };
   });
 
@@ -655,6 +675,18 @@ export function createApp(ctx: Ctx) {
     return undefined;
   });
 
+  // Poll mode: everything that happened in your crew after event `after`.
+  on("GET", "/api/live", async (r) => {
+    const m = need(r);
+    const after = Number(r.query.get("after") ?? "");
+    if (!r.query.has("after") || !Number.isFinite(after) || after < 0) {
+      const [last] = await db.q("select coalesce(max(id), 0)::text as id from ag_events where group_id = $1", [m.group_id]);
+      return { events: [], last: Number(last.id) };
+    }
+    const rows = await db.q("select id::text as id, data from ag_events where group_id = $1 and id > $2 order by id limit 50", [m.group_id, after]);
+    return { events: rows.map((e: any) => (typeof e.data === "string" ? JSON.parse(e.data) : e.data)), last: rows.length ? Number(rows[rows.length - 1].id) : after };
+  });
+
   // ---------- http plumbing ----------
   const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".json": "application/json" };
   function serveStatic(pathname: string, res: http.ServerResponse) {
@@ -670,7 +702,7 @@ export function createApp(ctx: Ctx) {
   const timer = setInterval(() => developDue().catch(() => {}), 30000);
   timer.unref();
 
-  return async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
+  const handle = async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = new URL(req.url ?? "/", "http://x");
     try {
       const route = routes.find((rt) => rt.method === req.method && rt.re.test(url.pathname));
@@ -712,4 +744,6 @@ export function createApp(ctx: Ctx) {
       res.end(JSON.stringify({ error: status === 500 ? "Something went wrong. Try again." : err.message }));
     }
   };
+  // Wait for background work (pushes, event log) to finish.
+  return Object.assign(handle, { settle: () => Promise.all([...pending]) });
 }

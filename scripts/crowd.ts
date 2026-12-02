@@ -1,6 +1,6 @@
 // Rehearsal helper: fake guests join the demo crew at the venue and shoot into the open roll,
 // exactly like phones would (same API, real PNG uploads).
-//   npm run ag:crowd -- [guests=12] [shots=30] [base=http://localhost:4000]
+//   npm run crowd -- [guests=12] [shots=30] [base=http://localhost:4000]
 import zlib from "node:zlib";
 
 const [guests = 12, shots = 30] = process.argv.slice(2, 4).map(Number);
