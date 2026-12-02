@@ -18,7 +18,7 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, r));
   base = `http://localhost:${(server.address() as any).port}`;
 });
-after(() => (server.closeAllConnections(), server.close()));
+after(() => void (server?.closeAllConnections(), server?.close()));
 
 export function client() {
   let cookie = "";

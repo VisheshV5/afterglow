@@ -14,7 +14,7 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, r));
   base = `http://localhost:${(server.address() as any).port}`;
 });
-after(() => (server.closeAllConnections(), server.close()));
+after(() => void (server?.closeAllConnections(), server?.close()));
 
 function phone() {
   const jar = new Map<string, string>();
@@ -90,6 +90,8 @@ test("leaving your last crew deletes the account", async () => {
   const after = (await p("GET", "/api/me")).body;
   assert.equal(after.me, null);
   assert.equal(after.account, null);
+  assert.equal((await db.q("select 1 from ag_groups where code = $1", [code])).length, 0, "the last one out closes the crew");
+  assert.equal((await db.q("select 1 from ag_groups where code = $1", [two])).length, 1, "a crew with people left stays");
 });
 
 test("cookies from before accounts existed still work", async () => {

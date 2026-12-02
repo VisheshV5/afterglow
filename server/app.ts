@@ -402,8 +402,16 @@ export function createApp(ctx: Ctx) {
 
   on("DELETE", "/api/me", async (r, res) => {
     const m = need(r);
-    const files = await db.q("select file_key from ag_shots where member_id = $1 union all select photo_key from ag_drops where member_id = $1 and photo_key is not null", [m.id]);
+    // Every file the cascade removes: your shots, your drop photos, and all shots on rolls you started.
+    const files = await db.q(
+      `select file_key from ag_shots where member_id = $1
+       union select s.file_key from ag_shots s join ag_rolls r on r.id = s.roll_id where r.host_id = $1
+       union select photo_key from ag_drops where member_id = $1 and photo_key is not null`,
+      [m.id],
+    );
     await db.q("delete from ag_members where id = $1", [m.id]);
+    // The last one out closes the crew.
+    await db.q("delete from ag_groups g where g.id = $1 and not exists (select 1 from ag_members where group_id = $1)", [m.group_id]);
     for (const f of files) await storage.del(f.file_key).catch(() => {});
     // Leaving your last crew deletes the account too.
     const [left] = await db.q("select count(*)::int as n from ag_members where user_id = $1", [r.u!.id]);

@@ -45,7 +45,7 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, r));
   base = `http://localhost:${(server.address() as any).port}`;
 });
-after(() => (server.closeAllConnections(), server.close()));
+after(() => void (server?.closeAllConnections(), server?.close()));
 
 function phone() {
   const jar = new Map<string, string>();
@@ -62,7 +62,11 @@ function phone() {
     return { status: res.status, body: await res.json() };
   };
 }
-const settle = () => new Promise((r) => setTimeout(r, 150));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Pushes go out in the background; wait for them instead of guessing a delay (a remote database is slower).
+const until = async (done: () => boolean | Promise<boolean>, ms = 5000) => {
+  for (const end = Date.now() + ms; !(await done()) && Date.now() < end; ) await sleep(50);
+};
 
 test("encryption round-trips the way a browser decrypts it", () => {
   const b = fakeBrowser("https://push.example/x");
@@ -82,7 +86,7 @@ test("crew gets told when a roll starts and develops, but not the person who sta
 
   inbox.length = 0;
   const roll = (await host("POST", "/api/rolls", { name: "Beach day" })).body.id;
-  await settle();
+  await until(() => inbox.length >= 1);
   assert.deepEqual(inbox.map((m) => m.endpoint), ["https://push.example/finn"]);
   const got = fb.decrypt(inbox[0].body);
   assert.match(got.title, /Hana started a roll/);
@@ -90,7 +94,7 @@ test("crew gets told when a roll starts and develops, but not the person who sta
 
   inbox.length = 0;
   await host("POST", `/api/rolls/${roll}/develop`, {});
-  await settle();
+  await until(() => inbox.length >= 2);
   assert.deepEqual(inbox.map((m) => m.endpoint).sort(), ["https://push.example/finn", "https://push.example/hana"]);
   assert.match(hb.decrypt(inbox.find((m) => m.endpoint.endsWith("hana"))!.body).title, /Beach day developed/);
 });
@@ -103,10 +107,10 @@ test("phones that unsubscribed or vanished stop getting pushes", async () => {
   await b("POST", "/api/push/subscribe", bb.sub);
   gone.add(bb.sub.endpoint);
   await a("POST", "/api/rolls", { name: "One" });
-  await settle();
+  await until(async () => !(await db.q("select 1 from ag_push_subs where endpoint = $1", [bb.sub.endpoint])).length);
   assert.equal((await db.q("select * from ag_push_subs where endpoint = $1", [bb.sub.endpoint])).length, 0, "410 removes the subscription");
   inbox.length = 0;
   await a("POST", "/api/rolls", { name: "Two" });
-  await settle();
+  await sleep(1500);
   assert.equal(inbox.length, 0);
 });

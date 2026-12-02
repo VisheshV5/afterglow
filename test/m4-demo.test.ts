@@ -18,7 +18,7 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, r));
   base = `http://localhost:${(server.address() as any).port}`;
 });
-after(() => (server.closeAllConnections(), server.close()));
+after(() => void (server?.closeAllConnections(), server?.close()));
 
 async function as(cookie: string, path: string, body?: unknown) {
   const res = await fetch(base + path, { method: body ? "POST" : "GET", headers: { cookie, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });

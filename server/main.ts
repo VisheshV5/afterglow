@@ -27,7 +27,7 @@ function lanUrl() {
 
 const db = await openDb({ url: process.env.SUPABASE_DB_URL || process.env.DATABASE_URL, dir: path.join(DATA, demo ? "pg-demo" : "pg") });
 const storage = await openStorage({
-  supabaseUrl: process.env.SUPABASE_URL,
+  supabaseUrl: process.env.SUPABASE_URL?.trim().replace(/\/(rest|storage)\/v1\/?$/, "").replace(/\/+$/, ""),
   serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
   bucket: process.env.SUPABASE_BUCKET,
   dir: path.join(DATA, demo ? "files-demo" : "files"),

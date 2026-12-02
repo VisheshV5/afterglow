@@ -103,3 +103,38 @@ test("photos go to Supabase Storage, stay sealed, and are deleted when you leave
   server.closeAllConnections();
   server.close();
 });
+
+test("when whoever started a roll leaves, nobody's photos from it are left in the bucket", async (t) => {
+  const storage = await openStorage({ supabaseUrl: fakeUrl, serviceKey: KEY, bucket: "afterglow" });
+  let base = "";
+  const server = http.createServer(createApp({ db: await testDb(), storage, hub: new Hub(), demo: false, publicUrl: () => base }));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  await new Promise<void>((r) => server.listen(0, r));
+  base = `http://localhost:${(server.address() as any).port}`;
+  const phone = () => {
+    const jar = new Map<string, string>();
+    return async (method: string, path: string, body?: unknown, raw?: Uint8Array) => {
+      const res = await fetch(base + path, {
+        method,
+        headers: { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "), ...(raw ? { "Content-Type": "image/png" } : body !== undefined ? { "Content-Type": "application/json" } : {}) },
+        body: raw ? (raw as any) : body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      for (const c of res.headers.getSetCookie()) {
+        const [k, v] = c.split(";")[0].split("=");
+        v ? jar.set(k, v) : jar.delete(k);
+      }
+      return res;
+    };
+  };
+  const host = phone(), friend = phone();
+  const before = [...objects.keys()].filter((k) => k.startsWith("shots/")).length;
+  const code = (await (await host("POST", "/api/groups", { groupName: "Roof", name: "Hana" })).json()).code;
+  await friend("POST", "/api/join", { code, name: "Finn" });
+  const roll = (await (await host("POST", "/api/rolls", { name: "Night" })).json()).id;
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 9]);
+  assert.equal((await host("POST", `/api/rolls/${roll}/shots`, undefined, png)).status, 200);
+  assert.equal((await friend("POST", `/api/rolls/${roll}/shots`, undefined, png)).status, 200);
+  assert.equal([...objects.keys()].filter((k) => k.startsWith("shots/")).length, before + 2);
+  await host("DELETE", "/api/me");
+  assert.equal([...objects.keys()].filter((k) => k.startsWith("shots/")).length, before, "the friend's shot on the host's roll is gone from storage too");
+});
