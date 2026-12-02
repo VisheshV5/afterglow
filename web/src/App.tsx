@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { refresh, startLive, useLocationSync, useWorld } from "./lib";
-import { Flash, Nav, Toaster } from "./ui";
-import { Create, Join, Welcome } from "./pages/Onboard";
+import { flag, refresh, startLive, useLocationSync, useWorld } from "./lib";
+import { DesktopAside, Flash, LiveBanner, Nav, Toaster } from "./ui";
+import { Create, Join, Loading, SignIn, Setup, Welcome, needsSetup, setupKey } from "./pages/Onboard";
 import { MapPage, NewDrop } from "./pages/Map";
 import { Album, NewRoll, Rolls } from "./pages/Rolls";
 import { Crew, Haunts } from "./pages/People";
@@ -13,6 +13,7 @@ function useHash() {
     const on = () => {
       setH(location.hash);
       window.scrollTo(0, 0);
+      document.querySelector(".app")?.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
@@ -21,36 +22,51 @@ function useHash() {
   return { parts: path.split("/").filter(Boolean), query: new URLSearchParams(query) };
 }
 
+function Shell({ bare, children }: { bare?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="shell">
+      <DesktopAside />
+      <div className="frame-phone">
+        <div className={`app ${bare ? "bare" : ""}`}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const world = useWorld();
   const { parts, query } = useHash();
   const loc = useLocationSync(world);
+  const [, rerender] = useState(0);
   useEffect(() => void refresh(), []);
   useEffect(() => {
-    if (world?.me) startLive();
-  }, [world?.me?.id]);
+    if (world?.me) startLive(world.group.id);
+  }, [world?.me?.id, world?.group?.id]);
 
   const [p0, p1] = parts;
   if (p0 === "demo") return <Demo />;
-  if (world === undefined) return null;
+  if (world === undefined) return <Shell bare><Loading /></Shell>;
+  if (p0 === "signin") return <Shell bare><SignIn code={p1} /><Toaster /></Shell>;
 
   // Not in a crew yet
   if (!world.me) {
     let page = <Welcome />;
-    if (p0 === "join" && p1) page = <Join code={p1} atVenue={query.get("venue") === "1"} />;
-    if (p0 === "create") page = <Create />;
-    return <div className="app bare">{page}<Toaster /></div>;
-  }
-  if (p0 === "join" && p1 && p1.toUpperCase() !== world.group.code) {
-    return (
-      <div className="app bare stack-lg" style={{ paddingTop: 60 }}>
-        <h1 className="title">You're already in {world.group.name}</h1>
-        <p className="muted">Afterglow is one crew per phone for now. Leave {world.group.name} from the Crew tab to join a different one.</p>
-        <a className="btn" href="#/map">Go to {world.group.name}</a>
-      </div>
-    );
+    if (p0 === "join" && p1) page = <Join code={p1} atVenue={query.get("venue") === "1"} account={world.account} />;
+    if (p0 === "create") page = <Create account={world.account} />;
+    return <Shell bare>{page}<Toaster /></Shell>;
   }
   if (p0 === "screen") return <><Screen /><Toaster /></>;
+  // Joining or starting another crew while signed in.
+  if (p0 === "join" && p1 && p1.toUpperCase() !== world.group.code) return <Shell bare><Join code={p1} atVenue={query.get("venue") === "1"} account={world.account} /><Toaster /></Shell>;
+  if (p0 === "create") return <Shell bare><Create account={world.account} /><Toaster /></Shell>;
+  if (needsSetup(world)) {
+    const done = () => {
+      flag.set(setupKey(world.account));
+      if (world.members.length === 1 && world.me.isHost) location.hash = "#/crew";
+      rerender((x) => x + 1);
+    };
+    return <Shell bare><Setup world={world} loc={loc} onDone={done} /><Toaster /></Shell>;
+  }
 
   let view = "map", page;
   if (p0 === "roll" && p1 === "new") (view = "roll"), (page = <NewRoll world={world} />);
@@ -62,11 +78,12 @@ export default function App() {
   else page = <MapPage world={world} loc={loc} />;
 
   return (
-    <div className="app">
-      {page}
+    <Shell>
+      <LiveBanner world={world} />
+      <main key={view + (p1 ?? "")} className="page">{page}</main>
       <Nav view={view} world={world} />
       <Flash />
       <Toaster />
-    </div>
+    </Shell>
   );
 }

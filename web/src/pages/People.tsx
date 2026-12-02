@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Copy, Ghost, MapPin, Monitor, Pencil, QrCode, Share2 } from "lucide-react";
-import { api, distance, refresh, shortDate, toast, ago } from "../lib";
+import { ArrowRight, Bell, BellOff, Check, ChevronDown, ChevronRight, Copy, Ghost, LogOut, MapPin, Monitor, Pencil, Plus, QrCode, Share2, Smartphone } from "lucide-react";
+import { api, distance, refresh, shortDate, toast, ago, usePushState, enablePush, disablePush } from "../lib";
 import { Avatar, HereNow, Sheet } from "../ui";
 import { LocPill } from "./Map";
 
@@ -70,7 +70,10 @@ function HauntSheet({ h, onClose }: { h: any; onClose: () => void }) {
 export function Crew({ world, loc }: { world: any; loc: { status: string; start: () => void } }) {
   const [qr, setQr] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [sheet, setSheet] = useState<null | "crews" | "name" | "device">(null);
+  const [push, setPush, checkPush] = usePushState();
   const link = `${location.origin}/#/join/${world.group.code}`;
+  const crews: any[] = world.account?.crews ?? [];
   useEffect(() => {
     QRCode.toDataURL(link, { margin: 1, width: 520, color: { dark: "#0D1F14", light: "#FFFFFF" } }).then(setQr);
   }, [link]);
@@ -93,9 +96,34 @@ export function Crew({ world, loc }: { world: any; loc: { status: string; start:
     toast(world.me.ghost ? "You're visible to your crew again." : "Ghost mode on. Nobody can see where you are.");
     refresh();
   }
+  async function togglePush() {
+    try {
+      if (push === "on") {
+        await disablePush();
+        toast("Notifications off on this phone.");
+        checkPush();
+      } else {
+        const s = await enablePush();
+        setPush(s);
+        if (s === "on") toast("Notifications on. We'll tell you when rolls develop.", "good");
+        else if (s === "blocked") toast("Notifications are blocked. Allow them for this site in your browser settings.", "bad");
+      }
+    } catch {
+      toast("That didn't work. Try again.", "bad");
+    }
+  }
   async function leave() {
-    if (!confirm(`Leave ${world.group.name}? Your photos and drops will be deleted.`)) return;
-    await api("/api/me", { method: "DELETE" });
+    const others = crews.length - 1;
+    if (!confirm(`Leave ${world.group.name}? Your photos and drops in it will be deleted.${others ? "" : " This is your only crew, so your account goes too."}`)) return;
+    const out = await api("/api/me", { method: "DELETE" });
+    location.hash = out.crewsLeft ? "#/map" : "#/";
+    await refresh();
+    toast(`You left ${world.group.name}.`);
+  }
+  async function signOut() {
+    if (!confirm("Sign out on this phone? You can sign back in with a code from another phone that's signed in.")) return;
+    await disablePush().catch(() => {});
+    await api("/api/logout", { body: {} });
     location.hash = "#/";
     location.reload();
   }
@@ -109,18 +137,25 @@ export function Crew({ world, loc }: { world: any; loc: { status: string; start:
     }
   }
 
+  const pushNote = push === "on" ? "On for this phone" : push === "blocked" ? "Blocked in browser settings" : push === "needs-install" ? "Add to Home Screen first" : push === "unsupported" ? "Needs https on this browser" : "Rolls developing, new drops, meetups";
   const sorted = [...world.members].sort((a, b) => Number(b.isMe) - Number(a.isMe) || Number(b.here) - Number(a.here) || (a.distance ?? 1e9) - (b.distance ?? 1e9));
   return (
     <div className="stack-lg">
-      <div className="top"><h1 className="title">{world.group.name}</h1><LocPill loc={loc} /></div>
+      <div className="top">
+        <button className="crew-switch" onClick={() => setSheet("crews")} aria-label={`${world.group.name}. Switch crew`}>
+          <h1 className="title">{world.group.name}</h1>
+          <ChevronDown size={22} />
+        </button>
+        <LocPill loc={loc} world={world} />
+      </div>
 
       <div className="card mint stack" style={{ padding: 20 }}>
         <div className="row between">
           <div>
             <div className="label">Invite code</div>
-            <div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "0.08em" }}>{world.group.code}</div>
+            <div className="invite-code">{world.group.code}</div>
           </div>
-          <button className="icon-btn" onClick={() => setShowQr(!showQr)} aria-label="Show QR code"><QrCode size={20} /></button>
+          <button className="icon-btn" onClick={() => setShowQr(!showQr)} aria-label={showQr ? "Hide QR code" : "Show QR code"} aria-expanded={showQr}><QrCode size={20} /></button>
         </div>
         {showQr && qr && <img src={qr} alt={`QR code to join ${world.group.name}`} style={{ borderRadius: 14, width: "100%", maxWidth: 260, alignSelf: "center" }} />}
         <div className="row" style={{ gap: 8 }}>
@@ -131,13 +166,14 @@ export function Crew({ world, loc }: { world: any; loc: { status: string; start:
 
       <section className="stack">
         <h2 className="h2">{world.members.length} {world.members.length === 1 ? "person" : "people"}</h2>
+        {world.members.length === 1 && <p className="small muted">Just you so far. Send the invite link to your group chat.</p>}
         <div className="list">
           {sorted.map((m: any) => (
             <div key={m.id} className="item">
               <Avatar name={m.name} color={m.color} />
               <span className="grow">
                 <b style={{ fontWeight: 700 }}>{m.name}{m.isMe && " (you)"}</b>
-                <div className="small muted">{[m.isHost && "Started the crew", m.here ? "Here now" : m.isMe ? (world.me.ghost ? "Ghost mode" : "") : m.live ? `${distance(m.distance)} away` : "Not around"].filter(Boolean).join(" · ")}</div>
+                <div className="small muted">{[m.isHost && "Started the crew", m.here ? "Here now" : m.isMe ? (world.me.ghost ? "Ghost mode" : "") : m.live ? (m.distance != null ? `${distance(m.distance)} away` : "Out and about") : "Not around"].filter(Boolean).join(" · ")}</div>
               </span>
               {m.here && <span className="pill live">Here</span>}
             </div>
@@ -148,26 +184,142 @@ export function Crew({ world, loc }: { world: any; loc: { status: string; start:
       <section className="stack">
         <h2 className="h2">You</h2>
         <div className="list">
+          <button className="item" onClick={() => setSheet("name")}>
+            <Avatar name={world.me.name} color={world.me.color} />
+            <span className="grow"><b style={{ fontWeight: 700 }}>{world.me.name}</b><div className="small muted">Change your name</div></span>
+            <Pencil size={18} className="chev" />
+          </button>
+          <button className="item" onClick={togglePush} role="switch" aria-checked={push === "on"} disabled={push === null}>
+            {push === "on" ? <Bell size={22} /> : <BellOff size={22} />}
+            <span className="grow"><b style={{ fontWeight: 700 }}>Notifications</b><div className="small muted">{pushNote}</div></span>
+            <span className="switch" aria-checked={push === "on"} />
+          </button>
           <button className="item" onClick={ghost} role="switch" aria-checked={world.me.ghost}>
             <Ghost size={22} />
             <span className="grow"><b style={{ fontWeight: 700 }}>Ghost mode</b><div className="small muted">Hide how far away you are</div></span>
             <span className="switch" aria-checked={world.me.ghost} />
           </button>
-          {world.me.isHost && (
-            <>
-              <button className="item" onClick={setVenue}>
-                <MapPin size={22} />
-                <span className="grow"><b style={{ fontWeight: 700 }}>Set venue to here</b><div className="small muted">For events: scanning the venue code counts as being here</div></span>
-              </button>
-              <a className="item" href="#/screen">
-                <Monitor size={22} />
-                <span className="grow"><b style={{ fontWeight: 700 }}>Big screen mode</b><div className="small muted">Put the roll on a projector or TV</div></span>
-              </a>
-            </>
-          )}
+          <button className="item" onClick={() => setSheet("device")}>
+            <Smartphone size={22} />
+            <span className="grow"><b style={{ fontWeight: 700 }}>Sign in on another phone</b><div className="small muted">Get a one-time code</div></span>
+          </button>
         </div>
+      </section>
+
+      {world.me.isHost && (
+        <section className="stack">
+          <h2 className="h2">Hosting</h2>
+          <div className="list">
+            <button className="item" onClick={setVenue}>
+              <MapPin size={22} />
+              <span className="grow"><b style={{ fontWeight: 700 }}>Set venue to here</b><div className="small muted">{world.group.hasVenue ? "Venue is set. Tap to move it to where you are" : "For events: scanning the venue code counts as being here"}</div></span>
+            </button>
+            <a className="item" href="#/screen">
+              <Monitor size={22} />
+              <span className="grow"><b style={{ fontWeight: 700 }}>Big screen mode</b><div className="small muted">Put the roll on a projector or TV</div></span>
+            </a>
+          </div>
+        </section>
+      )}
+
+      <section className="stack">
+        <button className="btn ghost" onClick={signOut}><LogOut size={18} />Sign out on this phone</button>
         <button className="btn danger" onClick={leave}>Leave {world.group.name}</button>
       </section>
+
+      {sheet === "crews" && <CrewsSheet world={world} onClose={() => setSheet(null)} />}
+      {sheet === "name" && <NameSheet world={world} onClose={() => setSheet(null)} />}
+      {sheet === "device" && <DeviceSheet onClose={() => setSheet(null)} />}
     </div>
+  );
+}
+
+function CrewsSheet({ world, onClose }: { world: any; onClose: () => void }) {
+  const [code, setCode] = useState("");
+  async function pick(c: any) {
+    if (c.id === world.group.id) return onClose();
+    await api("/api/switch", { body: { groupId: c.id } });
+    onClose();
+    location.hash = "#/map";
+    await refresh();
+    toast(`Switched to ${c.name}.`, "good");
+  }
+  return (
+    <Sheet onClose={onClose} label="Your crews">
+      <div className="stack-lg" style={{ paddingTop: 6 }}>
+        <h2 className="title" style={{ fontSize: 28 }}>Your crews</h2>
+        <div className="list">
+          {world.account.crews.map((c: any) => (
+            <button key={c.id} className="item" onClick={() => pick(c)} aria-current={c.id === world.group.id ? "true" : undefined}>
+              <span className="crew-badge">{c.name.charAt(0).toUpperCase()}</span>
+              <span className="grow"><b style={{ fontWeight: 700 }}>{c.name}</b><div className="small muted">{c.members} {c.members === 1 ? "person" : "people"}</div></span>
+              {c.id === world.group.id ? <Check size={20} className="ok" /> : <ChevronRight size={20} className="chev" />}
+            </button>
+          ))}
+        </div>
+        <form className="row" onSubmit={(e) => (e.preventDefault(), code.trim() && (onClose(), (location.hash = `#/join/${code.trim().toUpperCase()}`)))}>
+          <input className="input grow" placeholder="Join with an invite code" value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" aria-label="Invite code" />
+          <button className="btn" style={{ width: 54, padding: 0 }} aria-label="Join" disabled={!code.trim()}><ArrowRight /></button>
+        </form>
+        <a className="btn ghost" href="#/create" onClick={onClose}><Plus size={18} />Start another crew</a>
+      </div>
+    </Sheet>
+  );
+}
+
+function NameSheet({ world, onClose }: { world: any; onClose: () => void }) {
+  const [name, setName] = useState(world.me.name);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await api("/api/me/name", { body: { name } });
+      toast("Name updated in all your crews.", "good");
+      refresh();
+      onClose();
+    } catch (err: any) {
+      toast(err.message, "bad");
+    }
+  }
+  return (
+    <Sheet onClose={onClose} label="Change your name">
+      <form className="stack-lg" style={{ paddingTop: 6 }} onSubmit={save}>
+        <h2 className="title" style={{ fontSize: 28 }}>Your name</h2>
+        <div className="field">
+          <label className="label" htmlFor="yn">What do your friends call you?</label>
+          <input id="yn" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} autoFocus />
+        </div>
+        <button className="btn" disabled={!name.trim() || name === world.me.name}>Save name</button>
+      </form>
+    </Sheet>
+  );
+}
+
+function DeviceSheet({ onClose }: { onClose: () => void }) {
+  const [c, setC] = useState<any>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    api("/api/login-code", { body: {} })
+      .then((c) => (setC(c), QRCode.toDataURL(c.url, { margin: 1, width: 440, color: { dark: "#0D1F14", light: "#FFFFFF" } })))
+      .then(setQr, (e) => setErr(e.message));
+  }, []);
+  return (
+    <Sheet onClose={onClose} label="Sign in on another phone">
+      <div className="stack-lg" style={{ paddingTop: 6 }}>
+        <div className="stack" style={{ gap: 6 }}>
+          <h2 className="title" style={{ fontSize: 28 }}>Sign in on another phone</h2>
+          <p className="muted">Scan this with the other phone's camera. Or open Afterglow there, tap <b>Sign in with a code</b>, and type the code.</p>
+        </div>
+        {err && <p className="error">{err}</p>}
+        {c && (
+          <div className="stack center" style={{ alignItems: "center" }}>
+            {qr && <img src={qr} alt="QR code to sign in on another phone" style={{ width: 220, borderRadius: 14 }} />}
+            <div className="invite-code" aria-label={`Code ${c.code.split("").join(" ")}`}>{c.code}</div>
+            <p className="tiny muted">Works once, for 15 minutes. Only show it to yourself.</p>
+          </div>
+        )}
+        {!c && !err && <div className="skeleton" style={{ height: 280 }} />}
+      </div>
+    </Sheet>
   );
 }

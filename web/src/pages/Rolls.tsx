@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Camera, ChevronLeft, ChevronRight, Download, Lock, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, Camera, ChevronLeft, ChevronRight, Download, Film, Lock, Sparkles, Trash2, X } from "lucide-react";
 import { api, refresh, shortDate, toast, until, useLiveEvent, useNow } from "../lib";
 import { Avatar, HereNow, Print } from "../ui";
 
@@ -28,7 +28,7 @@ export function Rolls({ world }: { world: any }) {
           <div className="rolls">
             {done.map((r: any) => (
               <a key={r.id} className="roll-card" href={`#/roll/${r.id}`}>
-                <div className="cover">{r.cover && <img src={r.cover} alt="" loading="lazy" style={{ filter: "sepia(.14) saturate(1.18) contrast(1.06)" }} />}</div>
+                <div className={`cover ${r.cover ? "" : "empty"}`}>{r.cover ? <img src={r.cover} alt="" loading="lazy" style={{ filter: "sepia(.14) saturate(1.18) contrast(1.06)" }} /> : <span><Film size={28} />No photos</span>}</div>
                 <div className="n">{r.name}</div>
                 <div className="tiny muted">{shortDate(r.developedAt ?? r.createdAt)} · {r.shots} photos</div>
               </a>
@@ -136,9 +136,16 @@ export function Album({ id }: { id: string }) {
   }, [roll?.status]);
   useNow(30000);
 
-  if (err) return <p className="error">{err}</p>;
-  if (!roll) return null;
   const back = <div className="top"><a className="icon-btn" href="#/roll" aria-label="Back"><ArrowLeft size={20} /></a><span /></div>;
+  if (err) return <div className="stack-lg">{back}<div className="card stack"><div className="h2">Couldn't open this roll</div><p className="small muted">{err}</p></div></div>;
+  if (!roll)
+    return (
+      <div className="stack-lg" aria-busy="true">
+        {back}
+        <div className="skeleton" style={{ height: 34, width: "60%" }} />
+        <div className="prints">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ aspectRatio: "4 / 5.6" }} />)}</div>
+      </div>
+    );
 
   if (roll.status !== "developed")
     return (
@@ -158,11 +165,18 @@ export function Album({ id }: { id: string }) {
       {back}
       <div className="stack" style={{ gap: 6 }}>
         <h1 className="title">{roll.name}</h1>
-        <p className="muted">{shortDate(roll.developedAt)} · {roll.shots.length} photos by {people} {people === 1 ? "person" : "people"}</p>
+        <p className="muted">{shortDate(roll.developedAt)} · {roll.shots.length ? `${roll.shots.length} photos by ${people} ${people === 1 ? "person" : "people"}` : "No photos"}</p>
         <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
           {roll.shooters.map((s: any) => <span key={s.name} className="pill grey"><Avatar name={s.name} color={s.color} size="sm" />{s.name} · {s.shots}</span>)}
         </div>
       </div>
+      {roll.shots.length === 0 && (
+        <div className="card mint stack center" style={{ padding: 24 }}>
+          <div className="h2">Nobody took a photo on this one</div>
+          <p className="small muted">Next time, tap the big shutter button while the roll is open.</p>
+          <a className="btn" href="#/roll/new"><Camera size={18} />Start a new roll</a>
+        </div>
+      )}
       <div className="prints">
         {roll.shots.map((s: any, i: number) => <Print key={s.id} id={s.id} src={s.url} date={s.takenAt} by={s.by} developing={fresh} delay={i * 180} onClick={() => setView(i)} />)}
       </div>

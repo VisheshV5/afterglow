@@ -235,3 +235,89 @@ a.item { color: inherit; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
 @keyframes reveal { from { transform: rotate(-6deg) scale(0.85); opacity: 0; } to { transform: rotate(-1deg) scale(1); opacity: 1; } }
+
+/* ---------- loading ---------- */
+.loading { min-height: 80dvh; display: grid; place-items: center; }
+.loading-mark { animation: breathe 1.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.45; transform: scale(0.97); } }
+.skeleton { border-radius: var(--r); background: linear-gradient(100deg, #E6F1E8 30%, #F2F9F3 50%, #E6F1E8 70%) 0 0 / 300% 100%; animation: shimmer 1.3s linear infinite; }
+@keyframes shimmer { to { background-position: -150% 0; } }
+
+/* ---------- first run ---------- */
+.setup { justify-content: flex-start; }
+.setup-body { flex: 1; display: flex; animation: slide-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes slide-in { from { opacity: 0; transform: translateX(24px); } }
+.slide { display: flex; flex-direction: column; justify-content: flex-end; gap: 30px; width: 100%; }
+.slide-art { flex: 1; min-height: 250px; display: grid; place-items: center; position: relative; }
+.art-roll { position: relative; width: 260px; height: 250px; }
+.art-roll .print { position: absolute; left: 50%; top: 10px; width: 150px; margin-left: -75px; }
+.sealed-card { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%) rotate(-2deg); z-index: 5; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; background: var(--ink); color: var(--mint); font-weight: 750; padding: 12px 16px; border-radius: 999px; box-shadow: 0 10px 24px rgba(13, 31, 20, 0.3); }
+.art-drop { position: relative; width: 240px; height: 240px; border-radius: 50%; background: radial-gradient(circle, #fff 0, var(--mint-mist) 55%, var(--mint-wash) 100%); border: 1.5px solid var(--mint); display: grid; place-items: center; }
+.art-pin { width: 74px; height: 74px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; border: 5px solid #fff; box-shadow: 0 8px 22px rgba(26, 127, 55, 0.35); animation: wiggle 2.2s ease-in-out infinite; }
+.art-note { position: absolute; right: -14px; bottom: 6px; background: var(--paper); padding: 14px 16px; border-radius: 6px; font-weight: 600; font-size: 17px; transform: rotate(4deg); box-shadow: 0 10px 26px rgba(13, 31, 20, 0.16); }
+.art-note span { display: block; font-size: 13px; color: var(--muted); margin-top: 6px; }
+.art-haunts { display: flex; flex-direction: column; gap: 10px; width: 260px; }
+.art-haunt { display: flex; align-items: center; gap: 14px; background: var(--surface); border: 1.5px solid var(--line); border-radius: 18px; padding: 12px 14px; font-weight: 700; font-size: 17px; }
+.art-haunt b { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--mint-wash); color: var(--green-ink); font-size: 20px; }
+.art-haunt.first { transform: scale(1.05); border-color: var(--mint); }
+.art-haunt.first b { background: var(--green); color: #fff; }
+.art-perm { width: 130px; height: 130px; border-radius: 40px; display: grid; place-items: center; background: var(--mint-wash); color: var(--green-deep); border: 1.5px solid var(--mint); }
+.dots { display: flex; gap: 6px; justify-content: center; padding-bottom: 4px; }
+.dots i { width: 8px; height: 8px; border-radius: 999px; background: var(--line-2); transition: width 0.25s, background 0.25s; }
+.dots i.done { background: var(--mint-2); }
+.dots i.on { width: 26px; background: var(--green); }
+.code-input { font-size: 26px; font-weight: 800; letter-spacing: 0.14em; text-align: center; height: 64px; }
+
+/* ---------- getting started ---------- */
+.card.start { border-color: var(--mint); background: linear-gradient(180deg, var(--mint-wash), #fff 70%); }
+.icon-btn.sm { width: 32px; height: 32px; }
+.steps { display: flex; flex-direction: column; gap: 8px; }
+.step { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: #fff; border: 1.5px solid var(--line); color: inherit; }
+.step b { display: block; font-weight: 700; }
+.step .small { display: block; }
+.step-check { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--mint-wash); color: var(--green-deep); }
+.step.done { opacity: 0.6; }
+.step.done b { text-decoration: line-through; text-decoration-thickness: 2px; }
+.step.done .step-check { background: var(--green); color: #fff; }
+
+/* ---------- crew switcher, codes ---------- */
+.crew-switch { display: inline-flex; align-items: center; gap: 6px; min-width: 0; text-align: left; }
+.crew-switch .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crew-switch svg { flex: none; color: var(--muted); }
+.crew-badge { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: var(--ink); color: var(--mint); font-weight: 800; font-size: 18px; flex: none; }
+.item[aria-current="true"] { background: var(--mint-mist); }
+.ok { color: var(--green); flex: none; }
+.invite-code { font-size: 30px; font-weight: 800; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
+.item:disabled { opacity: 0.55; }
+
+/* ---------- live banner ---------- */
+.banner { position: fixed; z-index: 85; left: 50%; top: calc(var(--safe-t) + 10px); transform: translateX(-50%); width: min(456px, calc(100% - 20px)); display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 20px; background: var(--green); color: #fff; box-shadow: 0 14px 34px rgba(13, 31, 20, 0.28); animation: banner-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.banner.dark { background: var(--ink); }
+.banner b { display: block; font-size: 16px; }
+.banner .small { display: block; opacity: 0.85; }
+.banner-icon { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.18); flex: none; }
+.banner.dark .banner-icon { background: var(--green); }
+@keyframes banner-in { from { transform: translate(-50%, -120%); } }
+
+/* ---------- page change ---------- */
+.page { animation: page-in 0.22s ease-out; }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* ---------- desktop: the phone column, with a way onto your phone beside it ---------- */
+.aside { display: none; }
+@media (min-width: 960px) {
+  body { background: radial-gradient(1200px 700px at 85% -10%, var(--mint-wash), transparent 60%), var(--bg); }
+  .shell { display: grid; grid-template-columns: minmax(280px, 380px) 440px; justify-content: center; gap: 72px; align-items: start; min-height: 100dvh; padding: 0 40px; }
+  .aside { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; padding-top: 14vh; }
+  .aside-title { font-size: 44px; font-weight: 800; letter-spacing: -0.045em; line-height: 0.98; font-stretch: 85%; }
+  .aside-qr { display: inline-flex; flex-direction: column; align-items: center; gap: 8px; align-self: flex-start; background: #fff; border: 1.5px solid var(--line); border-radius: 24px; padding: 16px; }
+  .aside-qr img { width: 170px; }
+  /* The frame is transformed, so the nav, sheets and toasts (position: fixed) stay inside the phone. */
+  .frame-phone { width: 440px; height: calc(100dvh - 48px); margin: 24px 0; transform: translateZ(0); border: 1.5px solid var(--line); border-radius: 36px; box-shadow: 0 30px 80px rgba(13, 31, 20, 0.12); overflow: hidden; background: var(--bg); }
+  .frame-phone > .app { height: 100%; min-height: 0; overflow-y: auto; padding-left: 22px; padding-right: 22px; scrollbar-width: none; }
+  .frame-phone .welcome { min-height: calc(100dvh - 110px); }
+  .frame-phone .nav, .frame-phone .sheet { width: 100%; }
+  .frame-phone .viewer, .frame-phone .scrim { position: absolute; }
+}
+.roll-card .cover.empty { display: grid; place-items: center; background: var(--mint-wash); border: 1.5px dashed var(--mint); color: var(--green-deep); }
+.roll-card .cover.empty span { display: grid; justify-items: center; gap: 6px; font-weight: 700; font-size: 14px; }

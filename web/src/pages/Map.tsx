@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ChevronRight, ImagePlus, Lock, LockOpen, MapPin, Navigation, Plus, Trash2 } from "lucide-react";
-import { api, ago, blobToDataUrl, distance, refresh, shrink, toast, vibrate } from "../lib";
+import { ArrowLeft, Check, ChevronRight, Film, ImagePlus, Lock, LockOpen, MapPin, Navigation, Plus, Trash2, UserPlus, X } from "lucide-react";
+import { api, ago, blobToDataUrl, distance, flag, hash, refresh, shrink, toast, vibrate } from "../lib";
 import { Avatar, HereNow, Sheet } from "../ui";
 
 type Loc = { status: string; start: () => void };
@@ -27,7 +27,9 @@ function Radar({ world, onPick }: { world: any; onPick: (k: string, id: string) 
   const far = Math.min(20000, Math.max(400, ...items.map((i: any) => i.d * 1.12)));
   const k = (d: number) => (R * Math.log(1 + d / 30)) / Math.log(1 + far / 30);
   const pos = (i: any) => {
-    const r = k(i.d), a = Math.atan2(i.north, i.east);
+    // Something right where you're standing sits just outside your dot instead of under it.
+    const r = Math.max(k(i.d), i.kind === "drop" ? 30 : 0);
+    const a = i.d < 3 ? hash(i.id) * Math.PI * 2 : Math.atan2(i.north, i.east);
     return { x: C + r * Math.cos(a), y: C - r * Math.sin(a) };
   };
   const rings = [50, 250, 1000, 5000].filter((d) => d < far * 0.95);
@@ -97,9 +99,10 @@ export function MapPage({ world, loc }: { world: any; loc: Loc }) {
     <div className="stack-lg">
       <div className="top">
         <div className="group"><b>{world.group.name}</b></div>
-        <LocPill loc={loc} />
+        <LocPill loc={loc} world={world} />
       </div>
       <HereNow world={world} />
+      <GettingStarted world={world} />
       {!hasLoc && <LocationCard loc={loc} />}
       {hasLoc && (
         <>
@@ -151,10 +154,44 @@ export function MapPage({ world, loc }: { world: any; loc: Loc }) {
   );
 }
 
-export function LocPill({ loc }: { loc: Loc }) {
+export function LocPill({ loc, world }: { loc: Loc; world: any }) {
+  if (world.me.ghost) return <a className="pill grey" href="#/crew">Ghost mode</a>;
   if (loc.status === "on") return <span className="pill live">Location on</span>;
   if (loc.status === "venue") return <span className="pill live">At the venue</span>;
+  if (loc.status === "asking") return <span className="pill grey">Finding you…</span>;
+  // We have a spot from earlier but aren't tracking right now: say so, and offer to refresh it.
+  if (world.me.lat != null) return <button className="pill" onClick={loc.start}><Navigation size={14} />Last spot</button>;
   return <button className="pill grey" onClick={loc.start}><Navigation size={14} />Location off</button>;
+}
+
+// A new crew's first three things to do. Goes away once they're done (or dismissed).
+function GettingStarted({ world }: { world: any }) {
+  const key = `start-${world.group.id}`;
+  const [hidden, setHidden] = useState(flag.get(key));
+  const steps = [
+    { done: world.members.length > 1, label: "Invite your friends", sub: "Send the link to the group chat", href: "#/crew", icon: <UserPlus size={18} /> },
+    { done: world.rolls.length > 0, label: "Start your first roll", sub: "Everyone shoots, it develops tomorrow", href: "#/roll/new", icon: <Film size={18} /> },
+    { done: world.drops.some((d: any) => d.mine), label: "Leave a drop", sub: "A note only friends here can open", href: "#/drop/new", icon: <MapPin size={18} /> },
+  ];
+  const left = steps.filter((s) => !s.done).length;
+  if (hidden || left === 0 || world.rolls.some((r: any) => r.status === "developed")) return null;
+  return (
+    <section className="card start stack" aria-label="Getting started">
+      <div className="row between">
+        <div className="h2">Get {world.group.name} going</div>
+        <button className="icon-btn sm" onClick={() => (flag.set(key), setHidden(true))} aria-label="Hide getting started"><X size={16} /></button>
+      </div>
+      <div className="steps">
+        {steps.map((s) => (
+          <a key={s.label} href={s.href} className={`step ${s.done ? "done" : ""}`}>
+            <span className="step-check">{s.done ? <Check size={16} strokeWidth={3} /> : s.icon}</span>
+            <span className="grow"><b>{s.label}</b><span className="small muted">{s.sub}</span></span>
+            {!s.done && <ChevronRight size={18} className="chev" />}
+          </a>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export function LocationCard({ loc }: { loc: Loc }) {

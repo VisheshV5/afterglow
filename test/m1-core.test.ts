@@ -3,7 +3,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { openDb } from "../server/db.ts";
+import { testDb } from "./db.ts";
 import { openStorage } from "../server/storage.ts";
 import { createApp, Hub, RULES } from "../server/app.ts";
 
@@ -12,15 +12,15 @@ const VENUE = { lat: 40.7295, lng: -73.9965 };
 const north = (m: number) => VENUE.lat + m / 111320;
 
 before(async () => {
-  const db = await openDb({ dir: null });
+  const db = await testDb();
   const storage = await openStorage({ dir: null });
   server = http.createServer(createApp({ db, storage, hub: new Hub(), demo: false, publicUrl: () => base }));
   await new Promise<void>((r) => server.listen(0, r));
   base = `http://localhost:${(server.address() as any).port}`;
 });
-after(() => server.close());
+after(() => (server.closeAllConnections(), server.close()));
 
-function client() {
+export function client() {
   let cookie = "";
   return async (method: string, path: string, body?: unknown, type = "application/json") => {
     const res = await fetch(base + path, {
@@ -28,8 +28,13 @@ function client() {
       headers: { cookie, ...(body !== undefined ? { "Content-Type": type } : {}) },
       body: (body === undefined ? undefined : body instanceof Uint8Array ? body : JSON.stringify(body)) as any,
     });
-    const set = res.headers.get("set-cookie");
-    if (set) cookie = set.split(";")[0];
+    const jar = new Map(cookie.split("; ").filter(Boolean).map((c) => c.split("=") as [string, string]));
+    for (const c of res.headers.getSetCookie()) {
+      const [k, v] = c.split(";")[0].split("=");
+      if (v) jar.set(k, v);
+      else jar.delete(k);
+    }
+    cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
     const ct = res.headers.get("content-type") ?? "";
     return { status: res.status, body: ct.includes("json") ? await res.json() : Buffer.from(await res.arrayBuffer()) } as { status: number; body: any };
   };

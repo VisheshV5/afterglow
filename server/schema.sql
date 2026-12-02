@@ -96,3 +96,38 @@ alter table ag_rolls enable row level security;
 alter table ag_shots enable row level security;
 alter table ag_drops enable row level security;
 alter table ag_drop_opens enable row level security;
+
+-- Accounts: a person (user) can be in several crews and signed in on several phones.
+create table if not exists ag_users (
+  id text primary key,
+  name text not null,
+  created_at timestamptz not null default now()
+);
+create table if not exists ag_sessions (
+  token text primary key,
+  user_id text not null references ag_users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create table if not exists ag_login_codes (
+  code text primary key,
+  user_id text not null references ag_users(id) on delete cascade,
+  expires_at timestamptz not null,
+  used boolean not null default false
+);
+alter table ag_members add column if not exists user_id text references ag_users(id) on delete cascade;
+create index if not exists ag_members_user on ag_members(user_id);
+create index if not exists ag_sessions_user on ag_sessions(user_id);
+alter table ag_users enable row level security;
+alter table ag_sessions enable row level security;
+alter table ag_login_codes enable row level security;
+
+-- Web push: one row per phone that turned on notifications.
+create table if not exists ag_push_subs (
+  endpoint text primary key,
+  user_id text not null references ag_users(id) on delete cascade,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists ag_push_subs_user on ag_push_subs(user_id);
+alter table ag_push_subs enable row level security;

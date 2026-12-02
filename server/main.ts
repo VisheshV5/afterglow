@@ -7,6 +7,7 @@ import { openDb } from "./db.ts";
 import { openStorage } from "./storage.ts";
 import { createApp, Hub } from "./app.ts";
 import { seedDemo } from "./seed.ts";
+import { createPush, loadVapid } from "./push.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envFile = path.join(ROOT, ".env");
@@ -34,7 +35,8 @@ const storage = await openStorage({
 
 if (demo) await seedDemo(db, storage, { venue: process.env.AG_VENUE });
 
-const handle = createApp({ db, storage, hub: new Hub(), demo, publicUrl: lanUrl, webDir: path.join(ROOT, "web", "dist") });
+const push = createPush(db, loadVapid(DATA), process.env.VAPID_SUBJECT || "mailto:afterglow@example.com");
+const handle = createApp({ db, storage, hub: new Hub(), demo, publicUrl: lanUrl, webDir: path.join(ROOT, "web", "dist"), push });
 http.createServer(handle).listen(PORT, "0.0.0.0", () => {
   console.log(`Afterglow running`);
   console.log(`  on this computer: http://localhost:${PORT}`);

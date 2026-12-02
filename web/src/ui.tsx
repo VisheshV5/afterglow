@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Map as MapIcon, Film, MapPin, Users, Camera, X } from "lucide-react";
-import { api, hash, onToast, refresh, shrink, stamp, toast, vibrate } from "./lib";
+import QRCode from "qrcode";
+import { Map as MapIcon, Film, MapPin, Users, Camera, X, Sparkles, Lock, LockOpen } from "lucide-react";
+import { api, hash, onToast, refresh, shrink, stamp, toast, useLiveEvent, vibrate } from "./lib";
 
 export function Logo({ size = 30 }: { size?: number }) {
   return (
@@ -163,5 +164,61 @@ export function HereNow({ world }: { world: any }) {
         <div className="small" style={{ opacity: 0.85 }}>{h.includesMe ? "You're here too. Start a roll?" : "Go say hi."}</div>
       </div>
     </div>
+  );
+}
+
+// Something just happened in the crew: a banner that drops in from the top. Tap to go there.
+type News = { id: number; icon: ReactNode; title: string; body: string; href: string; tone?: "dark" };
+export function LiveBanner({ world }: { world: any }) {
+  const [news, setNews] = useState<News | null>(null);
+  const meId = world.me.id;
+  useLiveEvent((e) => {
+    let n: Omit<News, "id"> | null = null;
+    if (e.type === "developed") n = { icon: <Sparkles size={20} />, title: `${e.name ?? "Your roll"} developed`, body: "The prints are ready. Tap to see them.", href: `#/roll/${e.rollId}`, tone: "dark" };
+    else if (e.type === "roll" && e.byId !== meId) n = { icon: <Film size={20} />, title: `${e.by} started a roll`, body: `${e.name ?? "It"} is open. Tap the shutter to shoot.`, href: `#/roll/${e.rollId}` };
+    else if (e.type === "drop" && e.byId && e.byId !== meId) n = { icon: <Lock size={20} />, title: `${e.by} left a drop`, body: `At ${e.place}. Go there to open it.`, href: "#/map" };
+    else if (e.type === "opened" && e.authorId === meId) n = { icon: <LockOpen size={20} />, title: `${e.by} found your drop`, body: `At ${e.place}.`, href: "#/map" };
+    if (!n) return;
+    vibrate(30);
+    setNews({ ...n, id: Date.now() });
+  });
+  useEffect(() => {
+    if (!news) return;
+    const t = setTimeout(() => setNews(null), 6000);
+    return () => clearTimeout(t);
+  }, [news]);
+  if (!news) return null;
+  return (
+    <a key={news.id} className={`banner ${news.tone ?? ""}`} href={news.href} onClick={() => setNews(null)} role="status">
+      <span className="banner-icon">{news.icon}</span>
+      <span className="grow"><b>{news.title}</b><span className="small">{news.body}</span></span>
+    </a>
+  );
+}
+
+// On a laptop the app sits in a phone-sized column; the space beside it says how to get it on a phone.
+export function DesktopAside() {
+  const [qr, setQr] = useState<string | null>(null);
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    if (!matchMedia("(min-width: 960px)").matches) return;
+    api("/api/health").then((h) => {
+      const u = (h.url || location.origin) + "/";
+      setUrl(u.replace(/^https?:\/\//, "").replace(/\/$/, ""));
+      return QRCode.toDataURL(u, { margin: 1, width: 360, color: { dark: "#0D1F14", light: "#FFFFFF" } });
+    }).then(setQr, () => {});
+  }, []);
+  return (
+    <aside className="aside" aria-label="Get Afterglow on your phone">
+      <Logo size={36} />
+      <h2 className="aside-title">Made for the phone in your pocket.</h2>
+      <p className="muted">Scan this to open Afterglow on your phone, then add it to your home screen. Your crew, your rolls and your drops come with you.</p>
+      {qr && (
+        <div className="aside-qr">
+          <img src={qr} alt="QR code to open Afterglow on your phone" />
+          <span className="tiny muted">{url}</span>
+        </div>
+      )}
+    </aside>
   );
 }

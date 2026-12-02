@@ -3,14 +3,14 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { openDb } from "../server/db.ts";
+import { testDb } from "./db.ts";
 import { openStorage } from "../server/storage.ts";
 import { createApp, Hub } from "../server/app.ts";
 import { seedDemo, DEMO_CODE } from "../server/seed.ts";
 
 let server: http.Server, base = "";
 before(async () => {
-  const db = await openDb({ dir: null });
+  const db = await testDb();
   const storage = await openStorage({ dir: null });
   assert.equal(await seedDemo(db, storage), true);
   assert.equal(await seedDemo(db, storage), false, "seeding twice is a no-op");
@@ -18,7 +18,7 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, r));
   base = `http://localhost:${(server.address() as any).port}`;
 });
-after(() => server.close());
+after(() => (server.closeAllConnections(), server.close()));
 
 async function as(cookie: string, path: string, body?: unknown) {
   const res = await fetch(base + path, { method: body ? "POST" : "GET", headers: { cookie, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -59,7 +59,7 @@ test("M4: seeded crew, venue drop unlocks for guests who join at the venue", asy
 });
 
 test("M5: demo login only works in demo mode", async () => {
-  const db = await openDb({ dir: null });
+  const db = await testDb();
   const s = http.createServer(createApp({ db, storage: await openStorage({ dir: null }), hub: new Hub(), demo: false, publicUrl: () => "" }));
   await new Promise<void>((r) => s.listen(0, r));
   const res = await fetch(`http://localhost:${(s.address() as any).port}/api/demo/host`, { method: "POST" });

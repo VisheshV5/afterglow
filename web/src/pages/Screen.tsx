@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Camera, Sparkles, X } from "lucide-react";
-import { api, toast, useLiveEvent } from "../lib";
+import { api, flag, toast, useLiveEvent } from "../lib";
 import { Avatar, Flash, Logo, Print, flash } from "../ui";
 
 // Big screen mode: the host's laptop on a projector. Join code, the live roll, the finale.
@@ -134,7 +134,10 @@ export function Demo() {
   const [err, setErr] = useState("");
   useEffect(() => {
     api("/api/demo/host", { body: {} }).then(
-      () => {
+      async () => {
+        // The presenter already knows the app: skip the first-run intro on this laptop.
+        const me = await api("/api/me");
+        if (me.account) flag.set(`hello-${me.account.id}`);
         location.hash = "#/screen";
         location.reload();
       },

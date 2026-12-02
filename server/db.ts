@@ -12,15 +12,31 @@ export interface Db {
   close(): Promise<void>;
 }
 
+// Memberships created before accounts existed each become their own user, and their old
+// cookie keeps working as a session. Idempotent; runs on every start (and after seeding).
+export const ADOPT_ORPHANS = `
+insert into ag_users (id, name, created_at) select 'u_' || id, name, created_at from ag_members where user_id is null on conflict do nothing;
+insert into ag_sessions (token, user_id) select token, 'u_' || id from ag_members where user_id is null on conflict do nothing;
+update ag_members set user_id = 'u_' || id where user_id is null;`;
+
 const SCHEMA = path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.sql");
 
-export async function openDb(opts: { url?: string; dir?: string | null }): Promise<Db> {
+export async function openDb(opts: { url?: string; dir?: string | null; schema?: string }): Promise<Db> {
   let db: Db;
   if (opts.url) {
     const { default: postgres } = await import("postgres");
     const local = /@(localhost|127\.0\.0\.1)[:/]/.test(opts.url);
     // prepare:false keeps it compatible with Supabase's connection pooler.
-    const sql = postgres(opts.url, { max: 5, prepare: false, ssl: local ? false : "require", onnotice: () => {} });
+    // An optional schema keeps test runs apart on one shared Postgres.
+    if (opts.schema) {
+      const admin = postgres(opts.url, { max: 1, ssl: local ? false : "require", onnotice: () => {} });
+      await admin.unsafe(`create schema if not exists "${opts.schema.replace(/\W/g, "")}"`);
+      await admin.end();
+    }
+    const sql = postgres(opts.url, {
+      max: 5, prepare: false, ssl: local ? false : "require", onnotice: () => {},
+      ...(opts.schema ? { connection: { search_path: opts.schema.replace(/\W/g, "") } } : {}),
+    });
     db = {
       kind: opts.url.includes("supabase") ? "supabase" : "postgres",
       q: (text, params = []) => sql.unsafe(text, params as any[]) as any,
@@ -39,5 +55,6 @@ export async function openDb(opts: { url?: string; dir?: string | null }): Promi
     };
   }
   await db.exec(fs.readFileSync(SCHEMA, "utf8"));
+  await db.exec(ADOPT_ORPHANS);
   return db;
 }

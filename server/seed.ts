@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Db } from "./db.ts";
 import type { Storage } from "./storage.ts";
 import { nightPhoto } from "../shared/photo.ts";
+import { ADOPT_ORPHANS } from "./db.ts";
 
 // A believable friend group for the demo, placed around the venue so it works anywhere.
 // Idempotent: does nothing if the demo group already exists.
@@ -84,5 +85,6 @@ export async function seedDemo(db: Db, storage: Storage, opts: { venue?: string 
       await db.q("insert into ag_shots (id, roll_id, member_id, file_key, content_type, taken_at) values ($1,$2,$3,$4,'image/svg+xml',$5)", [sid, rid, ids[shooters[i % shooters.length]], key, new Date(t0 + i * 11 * 60000)]);
     }
   }
+  await db.exec(ADOPT_ORPHANS);
   return true;
 }

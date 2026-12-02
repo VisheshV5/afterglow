@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import type { Db } from "./db.ts";
 import type { Storage } from "./storage.ts";
 import { DEMO_CODE } from "./seed.ts";
+import type { Push, PushMessage } from "./push.ts";
 
 // ---------- rules (the PRD's numbers, in one place) ----------
 export const RULES = {
@@ -39,6 +40,7 @@ export class HttpError extends Error {
   }
 }
 
+type User = { id: string; name: string };
 type Member = { id: string; group_id: string; name: string; color: string; is_host: boolean; lat: number | null; lng: number | null; loc_source: string | null; seen_at: Date | null; ghost: boolean };
 
 // ---------- live updates (server-sent events, per group) ----------
@@ -64,15 +66,42 @@ export function nextMorning(now = new Date()) {
 }
 
 // ---------- the app ----------
-export type Ctx = { db: Db; storage: Storage; hub: Hub; demo: boolean; publicUrl: () => string; webDir?: string };
+export type Ctx = { db: Db; storage: Storage; hub: Hub; demo: boolean; publicUrl: () => string; webDir?: string; push?: Push };
 
 export function createApp(ctx: Ctx) {
   const { db, storage, hub } = ctx;
+  // Push never blocks or breaks a request.
+  const notify = (groupId: string, msg: PushMessage, exceptUserId?: string) => void ctx.push?.toGroup(groupId, msg, exceptUserId).catch(() => {});
+  const notifyUser = (userId: string, msg: PushMessage) => void ctx.push?.toUsers([userId], msg).catch(() => {});
+  const userOf = async (memberId: string) => (await db.q("select user_id from ag_members where id = $1", [memberId]))[0]?.user_id as string | undefined;
 
-  async function memberFromToken(tok: string | undefined): Promise<Member | null> {
-    if (!tok) return null;
-    const [m] = await db.q<Member>("select * from ag_members where token = $1", [tok]);
-    return m ?? null;
+  // A session cookie (ag) identifies the person; a crew cookie (agg) picks which crew they're looking at.
+  async function resolve(tok: string | undefined, groupId: string | undefined): Promise<{ u: User | null; m: Member | null }> {
+    if (!tok) return { u: null, m: null };
+    const [u] = await db.q<User>("select u.* from ag_sessions s join ag_users u on u.id = s.user_id where s.token = $1", [tok]);
+    if (!u) return { u: null, m: null };
+    const ms = await db.q<Member>("select * from ag_members where user_id = $1 order by (group_id = $2) desc, created_at desc limit 1", [u.id, groupId ?? ""]);
+    return { u, m: ms[0] ?? null };
+  }
+
+  const YEAR = 60 * 60 * 24 * 365;
+  function cookies(res: http.ServerResponse, set: { session?: string | null; group?: string | null }) {
+    const out: string[] = [];
+    if (set.session !== undefined) out.push(set.session ? `ag=${set.session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${YEAR}` : "ag=; Path=/; Max-Age=0");
+    if (set.group !== undefined) out.push(set.group ? `agg=${set.group}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${YEAR}` : "agg=; Path=/; Max-Age=0");
+    res.setHeader("Set-Cookie", out);
+  }
+
+  async function newUser(name: string) {
+    const u = { id: id(), session: token() };
+    await db.q("insert into ag_users (id, name) values ($1,$2)", [u.id, name]);
+    await db.q("insert into ag_sessions (token, user_id) values ($1,$2)", [u.session, u.id]);
+    return u;
+  }
+  async function newSession(userId: string) {
+    const t = token();
+    await db.q("insert into ag_sessions (token, user_id) values ($1,$2)", [t, userId]);
+    return t;
   }
 
   async function fresh(groupId: string) {
@@ -130,24 +159,31 @@ export function createApp(ctx: Ctx) {
     const sig = g ? `${g.count}:${g.hauntId}` : "none";
     if (g) await visit(groupId, g.lat, g.lng, "New spot");
     if (lastGathering.get(groupId) !== sig) {
+      const before = lastGathering.get(groupId);
       lastGathering.set(groupId, sig);
       hub.emit(groupId, "presence");
+      // Tell the crew once when a gathering starts (not on every person who arrives).
+      if (g && (!before || before === "none")) {
+        const who = await db.q("select user_id from ag_members where id = any($1)", [g.memberIds]);
+        const users = await db.q("select distinct user_id from ag_members where group_id = $1 and user_id is not null", [groupId]);
+        const away = users.map((u: any) => u.user_id).filter((u: string) => !who.some((w: any) => w.user_id === u));
+        void ctx.push?.toUsers(away, { title: `${g.count} of the crew are together`, body: g.place ? `At ${g.place} right now.` : "Right now. Open the map to see where.", url: "/#/map", tag: `here-${groupId}` }).catch(() => {});
+      }
     }
   }
 
   async function developDue() {
-    const done = await db.q("update ag_rolls set status = 'developed', developed_at = now() where status = 'open' and develops_at <= now() returning id, group_id");
-    for (const r of done) hub.emit(r.group_id, "developed", { rollId: r.id });
+    const done = await db.q("update ag_rolls set status = 'developed', developed_at = now() where status = 'open' and develops_at <= now() returning id, group_id, name");
+    for (const r of done) {
+      hub.emit(r.group_id, "developed", { rollId: r.id, name: r.name });
+      notify(r.group_id, { title: `${r.name} developed`, body: "Your prints are ready. Go see them.", url: `/#/roll/${r.id}`, tag: `roll-${r.id}` });
+    }
   }
 
-  async function setCookie(res: http.ServerResponse, tok: string) {
-    res.setHeader("Set-Cookie", `ag=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`);
-  }
-
-  async function newMember(groupId: string, name: string, isHost: boolean) {
+  async function newMember(groupId: string, userId: string, name: string, isHost: boolean) {
     const n = (await db.q<{ n: number }>("select count(*)::int as n from ag_members where group_id = $1", [groupId]))[0].n;
     const m = { id: id(), token: token(), color: COLORS[n % COLORS.length] };
-    await db.q("insert into ag_members (id, group_id, name, color, token, is_host) values ($1,$2,$3,$4,$5,$6)", [m.id, groupId, name, m.color, m.token, isHost]);
+    await db.q("insert into ag_members (id, group_id, user_id, name, color, token, is_host) values ($1,$2,$3,$4,$5,$6,$7)", [m.id, groupId, userId, name, m.color, m.token, isHost]);
     return m;
   }
 
@@ -229,7 +265,7 @@ export function createApp(ctx: Ctx) {
   }
 
   // ---------- routes ----------
-  type Req = { m: Member | null; body: any; raw: Buffer; params: Record<string, string>; query: URLSearchParams; req: http.IncomingMessage };
+  type Req = { u: User | null; m: Member | null; body: any; raw: Buffer; params: Record<string, string>; query: URLSearchParams; req: http.IncomingMessage };
   type H = (r: Req, res: http.ServerResponse) => Promise<unknown>;
   const routes: { method: string; re: RegExp; keys: string[]; h: H; auth: boolean }[] = [];
   const on = (method: string, pattern: string, h: H, auth = true) => {
@@ -239,17 +275,87 @@ export function createApp(ctx: Ctx) {
   };
   const need = (r: Req) => r.m!;
 
-  on("GET", "/api/health", async () => ({ ok: true, db: db.kind, storage: storage.kind }), false);
+  on("GET", "/api/health", async () => ({ ok: true, db: db.kind, storage: storage.kind, url: ctx.publicUrl() }), false);
 
-  on("GET", "/api/me", async (r) => (r.m ? await state(r.m) : { me: null }), false);
+  async function account(u: User | null) {
+    if (!u) return null;
+    const crews = await db.q(
+      "select g.id, g.name, g.code, (select count(*)::int from ag_members x where x.group_id = g.id) as members from ag_members m join ag_groups g on g.id = m.group_id where m.user_id = $1 order by m.created_at",
+      [u.id],
+    );
+    return { id: u.id, name: u.name, crews };
+  }
+
+  on("GET", "/api/me", async (r) => {
+    const acct = await account(r.u);
+    return r.m ? { ...(await state(r.m)), account: acct } : { me: null, account: acct };
+  }, false);
 
   on("POST", "/api/groups", async (r, res) => {
-    const groupName = cleanName(r.body.groupName, 32), name = cleanName(r.body.name);
+    const groupName = cleanName(r.body.groupName, 32);
+    const name = r.u ? r.u.name : cleanName(r.body.name);
     const gid = id(), code = inviteCode();
     await db.q("insert into ag_groups (id, name, code) values ($1,$2,$3)", [gid, groupName, code]);
-    const m = await newMember(gid, name, true);
-    await setCookie(res, m.token);
+    const u = r.u ? { id: r.u.id, session: undefined } : await newUser(name);
+    await newMember(gid, u.id, name, true);
+    cookies(res, { session: u.session, group: gid });
     return { ok: true, code };
+  }, false);
+
+  on("POST", "/api/switch", async (r, res) => {
+    if (!r.u) throw new HttpError(401, "Sign in first.");
+    const [m] = await db.q("select group_id from ag_members where user_id = $1 and group_id = $2", [r.u.id, String(r.body.groupId ?? "")]);
+    if (!m) throw new HttpError(404, "You're not in that crew.");
+    cookies(res, { group: m.group_id });
+    return { ok: true };
+  }, false);
+
+  on("POST", "/api/me/name", async (r) => {
+    if (!r.u) throw new HttpError(401, "Sign in first.");
+    const name = cleanName(r.body.name);
+    await db.q("update ag_users set name = $1 where id = $2", [name, r.u.id]);
+    const groups = await db.q("update ag_members set name = $1 where user_id = $2 returning group_id", [name, r.u.id]);
+    for (const g of groups) hub.emit(g.group_id, "member");
+    return { ok: true };
+  }, false);
+
+  // Sign in on another phone: a short code (and QR link) that works once, for 15 minutes.
+  on("POST", "/api/login-code", async (r) => {
+    if (!r.u) throw new HttpError(401, "Sign in first.");
+    const code = inviteCode() + inviteCode().slice(0, 2);
+    const expires = new Date(Date.now() + 15 * 60000);
+    await db.q("delete from ag_login_codes where user_id = $1 or expires_at < now()", [r.u.id]);
+    await db.q("insert into ag_login_codes (code, user_id, expires_at) values ($1,$2,$3)", [code, r.u.id, expires]);
+    return { code, url: `${ctx.publicUrl()}/#/signin/${code}`, expiresAt: expires };
+  }, false);
+
+  const tries = new Map<string, { n: number; at: number }>();
+  on("POST", "/api/login", async (r, res) => {
+    const ip = String(r.req.socket.remoteAddress ?? "");
+    const t = tries.get(ip);
+    if (t && Date.now() - t.at < 10 * 60000 && t.n >= 10) throw new HttpError(429, "Too many tries. Wait a few minutes.");
+    const code = String(r.body.code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const [c] = await db.q("update ag_login_codes set used = true where code = $1 and used = false and expires_at > now() returning user_id", [code]);
+    if (!c) {
+      tries.set(ip, { n: (t && Date.now() - t.at < 10 * 60000 ? t.n : 0) + 1, at: t?.at && Date.now() - t.at < 10 * 60000 ? t.at : Date.now() });
+      throw new HttpError(400, "That code didn't work. Codes last 15 minutes and work once.");
+    }
+    const [last] = await db.q("select group_id from ag_members where user_id = $1 order by created_at desc limit 1", [c.user_id]);
+    cookies(res, { session: await newSession(c.user_id), group: last?.group_id ?? null });
+    return { ok: true };
+  }, false);
+
+  // Notifications
+  on("GET", "/api/push/key", async () => ({ key: ctx.push?.publicKey ?? null }), false);
+  on("POST", "/api/push/subscribe", async (r) => {
+    if (!r.u) throw new HttpError(401, "Sign in first.");
+    if (!ctx.push) throw new HttpError(404, "Notifications are off on this server.");
+    try { await ctx.push.subscribe(r.u.id, r.body); } catch { throw new HttpError(400, "That didn't work. Try again."); }
+    return { ok: true };
+  }, false);
+  on("POST", "/api/push/unsubscribe", async (r) => {
+    if (r.u && ctx.push) await ctx.push.unsubscribe(r.u.id, String(r.body.endpoint ?? ""));
+    return { ok: true };
   }, false);
 
   on("GET", "/api/invite/:code", async (r) => {
@@ -262,24 +368,35 @@ export function createApp(ctx: Ctx) {
   on("POST", "/api/join", async (r, res) => {
     const [g] = await db.q("select id from ag_groups where code = $1", [String(r.body.code ?? "").toUpperCase()]);
     if (!g) throw new HttpError(404, "That invite link doesn't work. Ask a friend for a new one.");
-    const nm = await newMember(g.id, cleanName(r.body.name), false);
-    await setCookie(res, nm.token);
+    if (r.u) {
+      const [already] = await db.q("select id from ag_members where user_id = $1 and group_id = $2", [r.u.id, g.id]);
+      if (already) {
+        cookies(res, { group: g.id });
+        return { ok: true, already: true };
+      }
+    }
+    const name = r.u ? r.u.name : cleanName(r.body.name);
+    const u = r.u ? { id: r.u.id, session: undefined } : await newUser(name);
+    const nm = await newMember(g.id, u.id, name, false);
+    cookies(res, { session: u.session, group: g.id });
     const [m] = await db.q<Member>("select * from ag_members where id = $1", [nm.id]);
     if (r.body.atVenue && (await setVenueLocation(m))) await afterMove(g.id);
     hub.emit(g.id, "member");
     return { ok: true };
   }, false);
 
-  on("POST", "/api/logout", async (_r, res) => {
-    res.setHeader("Set-Cookie", "ag=; Path=/; Max-Age=0");
+  on("POST", "/api/logout", async (r, res) => {
+    const tok = /(?:^|;\s*)ag=([^;]+)/.exec(r.req.headers.cookie ?? "")?.[1];
+    if (tok) await db.q("delete from ag_sessions where token = $1", [tok]);
+    cookies(res, { session: null, group: null });
     return { ok: true };
   }, false);
 
   on("POST", "/api/demo/host", async (_r, res) => {
     if (!ctx.demo) throw new HttpError(404, "not found");
-    const [m] = await db.q("select m.token from ag_members m join ag_groups g on g.id = m.group_id where g.code = $1 and m.is_host = true limit 1", [DEMO_CODE]);
+    const [m] = await db.q("select m.user_id, m.group_id from ag_members m join ag_groups g on g.id = m.group_id where g.code = $1 and m.is_host = true limit 1", [DEMO_CODE]);
     if (!m) throw new HttpError(404, "Run the demo seed first.");
-    await setCookie(res, m.token);
+    cookies(res, { session: await newSession(m.user_id), group: m.group_id });
     return { ok: true };
   }, false);
 
@@ -288,9 +405,14 @@ export function createApp(ctx: Ctx) {
     const files = await db.q("select file_key from ag_shots where member_id = $1 union all select photo_key from ag_drops where member_id = $1 and photo_key is not null", [m.id]);
     await db.q("delete from ag_members where id = $1", [m.id]);
     for (const f of files) await storage.del(f.file_key).catch(() => {});
-    res.setHeader("Set-Cookie", "ag=; Path=/; Max-Age=0");
+    // Leaving your last crew deletes the account too.
+    const [left] = await db.q("select count(*)::int as n from ag_members where user_id = $1", [r.u!.id]);
+    if (!left.n) {
+      await db.q("delete from ag_users where id = $1", [r.u!.id]);
+      cookies(res, { session: null, group: null });
+    } else cookies(res, { group: null });
     hub.emit(m.group_id, "member");
-    return { ok: true };
+    return { ok: true, crewsLeft: left.n };
   });
 
   on("POST", "/api/location", async (r) => {
@@ -331,7 +453,8 @@ export function createApp(ctx: Ctx) {
     const hauntId = m.lat != null ? await visit(m.group_id, m.lat, m.lng!, name) : null;
     const rid = id();
     await db.q("insert into ag_rolls (id, group_id, name, host_id, develops_at, haunt_id) values ($1,$2,$3,$4,$5,$6)", [rid, m.group_id, name, m.id, developsAt, hauntId]);
-    hub.emit(m.group_id, "roll", { rollId: rid, by: m.name });
+    hub.emit(m.group_id, "roll", { rollId: rid, by: m.name, byId: m.id, name });
+    notify(m.group_id, { title: `${m.name} started a roll`, body: `"${name}" is open. Every shot stays sealed until it develops.`, url: `/#/roll/${rid}`, tag: `roll-${rid}` }, r.u?.id);
     return { id: rid };
   });
 
@@ -374,7 +497,8 @@ export function createApp(ctx: Ctx) {
     if (roll.host_id !== m.id) throw new HttpError(403, "Only whoever started the roll can develop it early.");
     if (roll.status === "developed") return { ok: true };
     await db.q("update ag_rolls set status = 'developed', developed_at = now() where id = $1", [roll.id]);
-    hub.emit(m.group_id, "developed", { rollId: roll.id });
+    hub.emit(m.group_id, "developed", { rollId: roll.id, name: roll.name });
+    notify(m.group_id, { title: `${roll.name} developed`, body: "Your prints are ready. Go see them.", url: `/#/roll/${roll.id}`, tag: `roll-${roll.id}` });
     return { ok: true };
   });
 
@@ -447,7 +571,8 @@ export function createApp(ctx: Ctx) {
       "insert into ag_drops (id, group_id, member_id, note, place, lat, lng, photo_key, photo_type, haunt_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
       [did, m.group_id, m.id, note, place, m.lat, m.lng, photoKey, photoType, h?.id ?? null],
     );
-    hub.emit(m.group_id, "drop", { by: m.name, place });
+    hub.emit(m.group_id, "drop", { by: m.name, byId: m.id, place });
+    notify(m.group_id, { title: `${m.name} left a drop`, body: `Somewhere at ${place}. Go there to open it.`, url: "/#/map", tag: `drop-${did}` }, r.u?.id);
     return { id: did };
   });
 
@@ -460,7 +585,11 @@ export function createApp(ctx: Ctx) {
       const dist = meters(m.lat, m.lng!, d.lat, d.lng);
       if (dist > RULES.dropUnlockMeters) throw new HttpError(403, `You're ${Math.round(dist)} m away. Get within ${RULES.dropUnlockMeters} m to open it.`);
       const fresh = await db.q("insert into ag_drop_opens (drop_id, member_id) values ($1,$2) on conflict do nothing returning drop_id", [d.id, m.id]);
-      if (fresh.length) hub.emit(m.group_id, "opened", { dropId: d.id, by: m.name, authorId: d.member_id, place: d.place });
+      if (fresh.length) {
+        hub.emit(m.group_id, "opened", { dropId: d.id, by: m.name, authorId: d.member_id, place: d.place });
+        const author = await userOf(d.member_id);
+        if (author) notifyUser(author, { title: `${m.name} found your drop`, body: `At ${d.place}.`, url: "/#/map", tag: `opened-${d.id}` });
+      }
     }
     return { note: d.note, place: d.place, photo: d.photo_key ? `/api/drops/${d.id}/photo` : null };
   });
@@ -558,10 +687,11 @@ export function createApp(ctx: Ctx) {
         try { body = JSON.parse(raw.toString("utf8")); } catch { throw new HttpError(400, "Bad request."); }
       }
       const tok = /(?:^|;\s*)ag=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
-      const m = await memberFromToken(tok);
-      if (route.auth && !m) throw new HttpError(401, "Join a group first.");
+      const grp = /(?:^|;\s*)agg=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
+      const { u, m } = await resolve(tok, grp);
+      if (route.auth && !m) throw new HttpError(401, "Join a crew first.");
       const params = Object.fromEntries(route.keys.map((k, i) => [k, decodeURIComponent(route.re.exec(url.pathname)![i + 1])]));
-      const out = await route.h({ m, body, raw, params, query: url.searchParams, req }, res);
+      const out = await route.h({ u, m, body, raw, params, query: url.searchParams, req }, res);
       if (out !== undefined && !res.headersSent) {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         res.end(JSON.stringify(out));

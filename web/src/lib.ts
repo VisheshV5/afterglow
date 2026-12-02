@@ -53,8 +53,12 @@ const eventListeners = new Set<(e: LiveEvent) => void>();
 let source: EventSource | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-export function startLive() {
-  if (source) return;
+let liveFor = "";
+// One stream per crew: switching crews reconnects to the new crew's stream.
+export function startLive(groupId = liveFor) {
+  if (source && groupId === liveFor) return;
+  source?.close();
+  liveFor = groupId;
   source = new EventSource("/api/events");
   source.onmessage = (m) => {
     const e = JSON.parse(m.data) as LiveEvent;
@@ -66,7 +70,7 @@ export function startLive() {
   source.onerror = () => {
     source?.close();
     source = null;
-    setTimeout(startLive, 3000);
+    setTimeout(() => startLive(), 3000);
   };
 }
 export function stopLive() {
@@ -221,3 +225,65 @@ export function onToast(fn: (t: { id: number; text: string; tone?: string }) => 
   toastL.add(fn);
   return () => void toastL.delete(fn);
 }
+
+// ---------- notifications (Web Push through our own service worker) ----------
+export type PushState = "unsupported" | "needs-install" | "blocked" | "off" | "on";
+const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent);
+const standalone = () => matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone === true;
+
+export async function pushState(): Promise<PushState> {
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) return "unsupported";
+  if (!("PushManager" in window)) return isIos() && !standalone() ? "needs-install" : "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  return sub && Notification.permission === "granted" ? "on" : "off";
+}
+
+const keyBytes = (b64: string) => {
+  const s = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b64.length + 3) % 4));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+};
+
+export async function enablePush(): Promise<PushState> {
+  const state = await pushState();
+  if (state === "unsupported" || state === "needs-install" || state === "blocked") return state;
+  const { key } = await api<{ key: string | null }>("/api/push/key");
+  if (!key) return "unsupported";
+  if ((await Notification.requestPermission()) !== "granted") return "blocked";
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }));
+  await api("/api/push/subscribe", { body: sub.toJSON() });
+  return "on";
+}
+
+export async function disablePush() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (sub) {
+    await api("/api/push/unsubscribe", { body: { endpoint: sub.endpoint } }).catch(() => {});
+    await sub.unsubscribe();
+  }
+}
+
+export function usePushState() {
+  const [s, set] = useState<PushState | null>(null);
+  const check = useCallback(() => void pushState().then(set, () => set("unsupported")), []);
+  useEffect(check, [check]);
+  return [s, set, check] as const;
+}
+
+export function registerServiceWorker() {
+  if (!("serviceWorker" in navigator) || !window.isSecureContext || import.meta.env.DEV) return;
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  // A tap on a notification while the app is open just navigates.
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data?.type === "open" && typeof e.data.url === "string") location.hash = e.data.url.replace(/^\/?#?/, "#");
+  });
+}
+
+// Per-account flags that live on this phone (seen the intro, dismissed the checklist).
+export const flag = {
+  get: (k: string) => typeof localStorage !== "undefined" && localStorage.getItem(`ag-${k}`) === "1",
+  set: (k: string) => localStorage.setItem(`ag-${k}`, "1"),
+};
