@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; raw?: Blob } = {}): Promise<T> {
+  const method = opts.method ?? (opts.body !== undefined || opts.raw ? "POST" : "GET");
+  const res = await fetch(path, {
+    method,
+    headers: opts.raw ? { "Content-Type": opts.raw.type } : opts.body !== undefined ? { "Content-Type": "application/json" } : {},
+    body: opts.raw ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
+    credentials: "same-origin",
+  });
+  const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  if (!res.ok) throw Object.assign(new Error(data?.error ?? "Something went wrong."), { status: res.status });
+  return data as T;
+}
+
+// ---------- tiny global store: the member's whole world, refreshed on live events ----------
+export type State = any;
+type Listener = () => void;
+let current: State | undefined;
+const listeners = new Set<Listener>();
+let inflight: Promise<void> | null = null;
+let again = false;
+
+export async function refresh() {
+  if (inflight) {
+    again = true;
+    return inflight;
+  }
+  inflight = (async () => {
+    try {
+      current = await api("/api/me");
+    } catch {
+      /* keep the last good state */
+    }
+    listeners.forEach((l) => l());
+  })().finally(() => {
+    inflight = null;
+    if (again) (again = false), refresh();
+  });
+  return inflight;
+}
+
+export function useWorld(): State | undefined {
+  return useSyncExternalStore(
+    (l) => (listeners.add(l), () => listeners.delete(l)),
+    () => current,
+  );
+}
+
+// ---------- live events ----------
+type LiveEvent = { type: string; [k: string]: any };
+const eventListeners = new Set<(e: LiveEvent) => void>();
+let source: EventSource | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+export function startLive() {
+  if (source) return;
+  source = new EventSource("/api/events");
+  source.onmessage = (m) => {
+    const e = JSON.parse(m.data) as LiveEvent;
+    eventListeners.forEach((l) => l(e));
+    if (e.type === "hello") return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(refresh, 150);
+  };
+  source.onerror = () => {
+    source?.close();
+    source = null;
+    setTimeout(startLive, 3000);
+  };
+}
+export function stopLive() {
+  source?.close();
+  source = null;
+}
+export function useLiveEvent(fn: (e: LiveEvent) => void) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    const l = (e: LiveEvent) => ref.current(e);
+    eventListeners.add(l);
+    return () => void eventListeners.delete(l);
+  }, []);
+}
+
+// ---------- location ----------
+// Phones only allow GPS on https pages. On plain http (local Wi-Fi), joining at the venue
+// counts as being there, and we keep that fresh instead.
+export const canUseGps = () => typeof window !== "undefined" && window.isSecureContext && "geolocation" in navigator;
+
+export function useLocationSync(world: State | undefined) {
+  const [status, setStatus] = useState<"off" | "asking" | "on" | "venue" | "denied">("off");
+  const last = useRef(0);
+  const ghost = world?.me?.ghost;
+  const locSource = world?.me?.locSource;
+  const enabled = typeof localStorage !== "undefined" && localStorage.getItem("ag-loc") === "on";
+
+  const start = useCallback(() => {
+    localStorage.setItem("ag-loc", "on");
+    if (!canUseGps()) {
+      setStatus(world?.group?.hasVenue ? "venue" : "denied");
+      return;
+    }
+    setStatus("asking");
+    navigator.geolocation.getCurrentPosition(
+      () => setStatus("on"),
+      () => setStatus("denied"),
+      { enableHighAccuracy: true, timeout: 15000 },
+    );
+  }, [world?.group?.hasVenue]);
+
+  useEffect(() => {
+    if (!world?.me || ghost) return;
+    if (locSource === "venue" && !canUseGps()) {
+      setStatus("venue");
+      const ping = () => api("/api/location", { body: { venue: true } }).catch(() => {});
+      ping();
+      const t = setInterval(ping, 60000);
+      return () => clearInterval(t);
+    }
+    if (!enabled || !canUseGps()) return;
+    const id = navigator.geolocation.watchPosition(
+      (p) => {
+        setStatus("on");
+        const now = Date.now();
+        if (now - last.current < 15000) return;
+        last.current = now;
+        api("/api/location", { body: { lat: p.coords.latitude, lng: p.coords.longitude } }).then(refresh).catch(() => {});
+      },
+      () => setStatus("denied"),
+      { enableHighAccuracy: true, maximumAge: 10000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [world?.me?.id, ghost, locSource, enabled]);
+
+  return { status: world?.me?.ghost ? ("off" as const) : status === "off" && locSource === "venue" ? ("venue" as const) : status, start };
+}
+
+// ---------- photos ----------
+// Shrink on the phone before upload: fast on venue Wi-Fi, and strips camera metadata.
+export async function shrink(file: Blob, max = 1600, quality = 0.82): Promise<Blob> {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" } as any);
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("Couldn't read that photo."))), "image/jpeg", quality));
+}
+export const blobToDataUrl = (b: Blob) =>
+  new Promise<string>((ok) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result));
+    r.readAsDataURL(b);
+  });
+
+export function vibrate(ms = 18) {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    /* not supported */
+  }
+}
+
+// ---------- formatting ----------
+export function distance(m: number | null | undefined) {
+  if (m == null) return "";
+  if (m < 1000) return `${Math.max(10, Math.round(m / 10) * 10)} m`;
+  return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+}
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function shortDate(iso: string) {
+  const d = new Date(iso);
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+export function ago(iso: string) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  const d = Math.floor(s / 86400);
+  return d < 7 ? `${d}d ago` : shortDate(iso);
+}
+export function until(iso: string) {
+  const ms = new Date(iso).getTime() - Date.now();
+  if (ms <= 0) return "any second";
+  const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
+  if (h >= 20) {
+    const d = new Date(iso);
+    const hr = d.getHours() % 12 || 12;
+    return `tomorrow at ${hr}${d.getMinutes() ? `:${String(d.getMinutes()).padStart(2, "0")}` : ""} ${d.getHours() < 12 ? "am" : "pm"}`;
+  }
+  return h ? `in ${h}h ${m}m` : `in ${m}m`;
+}
+export function stamp(iso: string) {
+  const d = new Date(iso);
+  return `'${String(d.getFullYear()).slice(2)} ${String(d.getMonth() + 1).padStart(2, " ")} ${String(d.getDate()).padStart(2, "0")}`;
+}
+// Stable per-id pseudo-random number, for tilts and light leaks that don't jump around.
+export function hash(s: string) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967295;
+}
+
+export function useNow(ms = 30000) {
+  const [, set] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => set((x) => x + 1), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+}
+
+// ---------- toasts ----------
+const toastL = new Set<(t: { id: number; text: string; tone?: string }) => void>();
+let tid = 0;
+export function toast(text: string, tone?: "good" | "bad") {
+  toastL.forEach((l) => l({ id: ++tid, text, tone }));
+}
+export function onToast(fn: (t: { id: number; text: string; tone?: string }) => void) {
+  toastL.add(fn);
+  return () => void toastL.delete(fn);
+}
