@@ -93,6 +93,8 @@ alter table ag_groups enable row level security;
 alter table ag_members enable row level security;
 alter table ag_haunts enable row level security;
 alter table ag_rolls enable row level security;
+-- Longer rolls (trips) get more shots each.
+alter table ag_rolls add column if not exists shots_per_person int not null default 27;
 alter table ag_shots enable row level security;
 alter table ag_drops enable row level security;
 alter table ag_drop_opens enable row level security;

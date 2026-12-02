@@ -227,12 +227,15 @@ export function until(iso: string) {
   const ms = new Date(iso).getTime() - Date.now();
   if (ms <= 0) return "any second";
   const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
-  if (h >= 20) {
-    const d = new Date(iso);
-    const hr = d.getHours() % 12 || 12;
-    return `tomorrow at ${hr}${d.getMinutes() ? `:${String(d.getMinutes()).padStart(2, "0")}` : ""} ${d.getHours() < 12 ? "am" : "pm"}`;
-  }
-  return h ? `in ${h}h ${m}m` : `in ${m}m`;
+  if (h < 12) return h ? `in ${h}h ${m}m` : `in ${m}m`;
+  const d = new Date(iso);
+  const time = `${d.getHours() % 12 || 12}${d.getMinutes() ? `:${String(d.getMinutes()).padStart(2, "0")}` : ""} ${d.getHours() < 12 ? "am" : "pm"}`;
+  const day = (x: Date) => Math.floor(new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime() / 86400000);
+  const days = Math.round((day(d) - day(new Date())));
+  if (days === 0) return `today at ${time}`;
+  if (days === 1) return `tomorrow at ${time}`;
+  if (days < 7) return `${d.toLocaleDateString(undefined, { weekday: "long" })} at ${time}`;
+  return `on ${d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} (${days} days)`;
 }
 export function stamp(iso: string) {
   const d = new Date(iso);

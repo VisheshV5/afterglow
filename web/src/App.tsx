@@ -33,6 +33,8 @@ function Shell({ bare, children }: { bare?: boolean; children: React.ReactNode }
   );
 }
 
+const TONE: Record<string, string> = { map: "sky", drop: "sky", roll: "pink", album: "pink", haunts: "sun", crew: "lilac" };
+
 export default function App() {
   const world = useWorld();
   const { parts, query } = useHash();
@@ -80,7 +82,7 @@ export default function App() {
   return (
     <Shell>
       <LiveBanner world={world} />
-      <main key={view + (p1 ?? "")} className="page">{page}</main>
+      <main key={view + (p1 ?? "")} className="page" data-tone={TONE[view] ?? "sky"}>{page}</main>
       <Nav view={view} world={world} />
       <Flash />
       <Toaster />

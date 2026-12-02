@@ -18,6 +18,12 @@
   --danger: #CF222E;
   --stamp: #FF8A2A;        /* the orange date stamp on film prints */
   --paper: #FFFDF6;
+  /* party colors: one per tab, so the app feels like a group chat, not a bank */
+  --sky: #2F9BFF;   --sky-wash: #E3F1FF;   --sky-line: #A9D4FF;   --sky-ink: #0B4A85;
+  --pink: #FF4F8B;  --pink-wash: #FFE5EE;  --pink-line: #FFB3CB;  --pink-ink: #8A1240;
+  --sun: #FFC22E;   --sun-wash: #FFF4CF;   --sun-line: #FFDF85;   --sun-ink: #6E4A00;
+  --lilac: #8B5CF6; --lilac-wash: #EFE8FF; --lilac-line: #CDB8FF; --lilac-ink: #3F1D96;
+  --tone: var(--green); --tone-wash: var(--mint-wash); --tone-line: var(--mint); --tone-ink: var(--green-ink);
   --r-sm: 12px;
   --r: 18px;
   --r-lg: 26px;
@@ -321,3 +327,93 @@ a.item { color: inherit; }
 }
 .roll-card .cover.empty { display: grid; place-items: center; background: var(--mint-wash); border: 1.5px dashed var(--mint); color: var(--green-deep); }
 .roll-card .cover.empty span { display: grid; justify-items: center; gap: 6px; font-weight: 700; font-size: 14px; }
+
+/* ---------- Party colors ---------- */
+[data-tone="sky"]   { --tone: var(--sky);   --tone-wash: var(--sky-wash);   --tone-line: var(--sky-line);   --tone-ink: var(--sky-ink); }
+[data-tone="pink"]  { --tone: var(--pink);  --tone-wash: var(--pink-wash);  --tone-line: var(--pink-line);  --tone-ink: var(--pink-ink); }
+[data-tone="sun"]   { --tone: var(--sun);   --tone-wash: var(--sun-wash);   --tone-line: var(--sun-line);   --tone-ink: var(--sun-ink); }
+[data-tone="lilac"] { --tone: var(--lilac); --tone-wash: var(--lilac-wash); --tone-line: var(--lilac-line); --tone-ink: var(--lilac-ink); }
+
+/* Each tab's title gets a fat marker swipe in its color. */
+.page .top .title, .page .top .group b { background: linear-gradient(transparent 58%, var(--tone-line) 58%, var(--tone-line) 92%, transparent 92%); padding: 0 4px; margin: 0 -4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.page .card.mint { background: var(--tone-wash); border-color: var(--tone-line); }
+.page .card.mint .h2 { color: var(--tone-ink); }
+.page .card.start { border-color: var(--tone-line); background: linear-gradient(180deg, var(--tone-wash), #fff 70%); }
+.page .step-check { background: var(--tone-wash); color: var(--tone-ink); }
+.page .pill:not(.grey):not(.lock) { background: var(--tone-wash); color: var(--tone-ink); }
+.page .icon-btn:not(.sm) { border-color: var(--tone-line); }
+
+/* Nav: the active tab's icon sits in a blob of that tab's color. */
+.nav-blob { display: grid; place-items: center; width: 50px; height: 30px; border-radius: 999px; transition: background 0.2s, transform 0.2s; }
+.nav a[aria-current="page"] { color: var(--tone-ink); }
+.nav a[aria-current="page"] .nav-blob { background: var(--tone-wash); box-shadow: inset 0 0 0 1.5px var(--tone-line); transform: translateY(-1px); }
+.nav a:active .nav-blob { transform: scale(0.9); }
+.shutter, .shutter.idle { background: conic-gradient(from 200deg, var(--green), var(--sky), var(--lilac), var(--pink), var(--sun), var(--green)); }
+.shutter { border-width: 3px; }
+.shutter::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--green); box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.15); }
+.shutter > svg { position: relative; }
+.shutter .count { background: var(--sun); color: var(--sun-ink); }
+
+/* A rotating set of fills for anything shown as a run of tiles. */
+[data-c="0"] { --c: var(--green); --c-wash: var(--mint-wash); --c-ink: var(--green-ink); --c-line: var(--mint); }
+[data-c="1"] { --c: var(--pink);  --c-wash: var(--pink-wash); --c-ink: var(--pink-ink); --c-line: var(--pink-line); }
+[data-c="2"] { --c: var(--sky);   --c-wash: var(--sky-wash);  --c-ink: var(--sky-ink);  --c-line: var(--sky-line); }
+[data-c="3"] { --c: var(--sun);   --c-wash: var(--sun-wash);  --c-ink: var(--sun-ink);  --c-line: var(--sun-line); }
+[data-c="4"] { --c: var(--lilac); --c-wash: var(--lilac-wash); --c-ink: var(--lilac-ink); --c-line: var(--lilac-line); }
+.haunt[data-c] .rank { background: var(--c-wash); color: var(--c-ink); box-shadow: inset 0 0 0 1.5px var(--c-line); }
+.haunt.top .rank { background: var(--sun); color: var(--sun-ink); box-shadow: inset 0 -3px 0 rgba(110, 74, 0, 0.18); transform: rotate(-4deg); }
+.haunt.top .rank::after { content: "★"; position: absolute; top: -9px; right: -7px; font-size: 18px; color: var(--pink); text-shadow: 0 0 0 #fff, 1px 1px 0 #fff, -1px -1px 0 #fff; }
+.haunt .rank { position: relative; }
+.roll-card[data-c] .cover.empty { background: var(--c-wash); border-color: var(--c-line); color: var(--c-ink); }
+.roll-card[data-c] .cover { box-shadow: 0 0 0 3px var(--c-line); }
+.roll-card .cover { transform: rotate(-1.2deg); transition: transform 0.15s; }
+.roll-card:nth-child(even) .cover { transform: rotate(1.2deg); }
+.roll-card:active .cover { transform: scale(0.97); }
+
+/* Map: drops in sky, haunts in sun. */
+.radar { background: radial-gradient(circle at 50% 50%, #fff 0, #F1F8FF 50%, var(--sky-wash) 100%); border-color: var(--sky-line); }
+.radar .ring { stroke: var(--sky-line); }
+.radar .ring-label { fill: var(--sky-ink); }
+
+.here { background: linear-gradient(110deg, var(--green) 0%, #1FB58C 55%, var(--sky) 120%); }
+.roll-hero::after { background: radial-gradient(circle, rgba(255, 79, 139, 0.45), transparent 65%); }
+.roll-hero::before { content: ""; position: absolute; left: -60px; bottom: -80px; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, rgba(47, 155, 255, 0.35), transparent 65%); }
+.roll-hero > * { position: relative; z-index: 1; }
+.film i.used:nth-child(5n + 2) { background: var(--pink-line); }
+.film i.used:nth-child(5n + 3) { background: var(--sky-line); }
+.film i.used:nth-child(5n + 4) { background: var(--sun-line); }
+.film i.used:nth-child(5n + 5) { background: var(--lilac-line); }
+.crew-badge { background: var(--lilac); color: #fff; }
+.toast.good { background: linear-gradient(110deg, var(--green), #1FB58C); }
+
+/* Welcome: confetti behind the stack of prints. */
+.welcome { position: relative; }
+.welcome::before { content: ""; position: absolute; inset: 0 -18px; z-index: -1; pointer-events: none; opacity: 0.9;
+  background:
+    radial-gradient(circle at 12% 18%, var(--pink) 0 5px, transparent 6px),
+    radial-gradient(circle at 86% 12%, var(--sun) 0 7px, transparent 8px),
+    radial-gradient(circle at 92% 40%, var(--sky) 0 4px, transparent 5px),
+    radial-gradient(circle at 6% 46%, var(--lilac) 0 6px, transparent 7px),
+    radial-gradient(circle at 78% 58%, var(--pink) 0 3px, transparent 4px),
+    radial-gradient(circle at 20% 64%, var(--sun) 0 4px, transparent 5px),
+    radial-gradient(ellipse 60% 40% at 80% 25%, rgba(255, 79, 139, 0.12), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 15% 40%, rgba(47, 155, 255, 0.12), transparent 70%); }
+.welcome .hero-title em { background: linear-gradient(90deg, var(--green), #1FB58C 40%, var(--sky) 75%, var(--lilac)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.art-haunt:nth-child(2) b { background: var(--pink-wash); color: var(--pink-ink); }
+.art-haunt:nth-child(3) b { background: var(--sky-wash); color: var(--sky-ink); }
+.art-haunt.first b { background: var(--sun); color: var(--sun-ink); }
+.art-drop { background: radial-gradient(circle, #fff 0, #F1F8FF 55%, var(--sky-wash) 100%); border-color: var(--sky-line); }
+.dots i.on { background: linear-gradient(90deg, var(--green), var(--sky)); }
+
+@media (prefers-reduced-motion: reduce) { .roll-card .cover, .haunt.top .rank { transform: none; } }
+.drop-icon.locked[data-c] { background: var(--c-wash); color: var(--c-ink); }
+
+/* Start a roll: what you picked, in words. */
+.develop-summary { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; background: var(--tone-wash); border-color: var(--tone-line); }
+.develop-summary b { color: var(--tone-ink); font-size: 16.5px; }
+.develop-summary.bad { background: #FFF0F1; border-color: #f2c2c6; }
+.develop-summary.bad b { color: var(--danger); }
+.film.long { gap: 4px; }
+.film.long i { width: 7px; height: 11px; }
+input[type="date"].input { appearance: none; -webkit-appearance: none; display: flex; align-items: center; }
+.page .chip[aria-pressed="true"] { background: var(--tone-ink); border-color: var(--tone-ink); }

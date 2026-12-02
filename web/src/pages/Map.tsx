@@ -52,10 +52,10 @@ function Radar({ world, onPick }: { world: any; onPick: (k: string, id: string) 
           const below = p.y < 360;
           return (
             <g key={i.id} className="pin" onClick={() => onPick("haunt", i.id)} transform={`translate(${p.x},${p.y})`}>
-              <circle r="6" fill="#9BE9A8" stroke="#1A7F37" strokeWidth="1.5" />
+              <circle r="7" fill="#FFC22E" stroke="#fff" strokeWidth="2" />
               <g transform={`translate(${Math.max(-p.x + w / 2 + 2, Math.min(400 - p.x - w / 2 - 2, 0))},${below ? 26 : -26})`}>
-                <rect x={-w / 2} y={-10} width={w} height={20} rx={10} fill="#DAFBE1" stroke="#9BE9A8" strokeWidth="1.2" />
-                <text x={0} y={4} textAnchor="middle" fontSize="11" fontWeight="700" fill="#0F5323">{label}</text>
+                <rect x={-w / 2} y={-10} width={w} height={20} rx={10} fill="#FFF4CF" stroke="#FFDF85" strokeWidth="1.2" />
+                <text x={0} y={4} textAnchor="middle" fontSize="11" fontWeight="700" fill="#6E4A00">{label}</text>
               </g>
             </g>
           );
@@ -66,8 +66,8 @@ function Radar({ world, onPick }: { world: any; onPick: (k: string, id: string) 
           return (
             <g key={i.id} className="pin" onClick={() => onPick("drop", i.id)} transform={`translate(${p.x},${p.y})`}>
               {d.canOpen && <circle r="13" className="me-pulse" />}
-              <circle r="13" fill={fill} stroke={d.unlocked || d.canOpen ? "#fff" : "#0D1F14"} strokeWidth="2.5" />
-              {!d.unlocked && <path d="M-4 -1v-3a4 4 0 0 1 8 0v3M-5.5 -1h11v7h-11z" fill="none" stroke={d.canOpen ? "#fff" : "#0D1F14"} strokeWidth="1.8" strokeLinejoin="round" />}
+              <circle r="13" fill={fill} stroke={d.unlocked || d.canOpen ? "#fff" : "#2F9BFF"} strokeWidth="2.5" />
+              {!d.unlocked && <path d="M-4 -1v-3a4 4 0 0 1 8 0v3M-5.5 -1h11v7h-11z" fill="none" stroke={d.canOpen ? "#fff" : "#0B4A85"} strokeWidth="1.8" strokeLinejoin="round" />}
               {d.unlocked && <circle r="4" fill="#fff" />}
             </g>
           );
@@ -108,9 +108,9 @@ export function MapPage({ world, loc }: { world: any; loc: Loc }) {
         <>
           <Radar world={world} onPick={(k, id) => setPick({ k, id })} />
           <div className="legend">
-            <span><i className="dot" style={{ background: "#fff", border: "2px solid #0D1F14" }} />Locked drop</span>
+            <span><i className="dot" style={{ background: "#fff", border: "2px solid #2F9BFF" }} />Locked drop</span>
             <span><i className="dot" style={{ background: "#2DA44E" }} />Opened</span>
-            <span><i className="dot" style={{ background: "#DAFBE1", border: "1.5px solid #9BE9A8" }} />Haunt</span>
+            <span><i className="dot" style={{ background: "#FFC22E" }} />Haunt</span>
           </div>
         </>
       )}
@@ -122,9 +122,9 @@ export function MapPage({ world, loc }: { world: any; loc: Loc }) {
         </div>
         {drops.length ? (
           <div className="list">
-            {drops.map((d) => (
+            {drops.map((d, i) => (
               <button key={d.id} className="item" onClick={() => setPick({ k: "drop", id: d.id })}>
-                <span className={`drop-icon ${d.unlocked ? "open" : d.canOpen ? "ready" : "locked"}`}>{d.unlocked ? <LockOpen size={20} /> : <Lock size={20} />}</span>
+                <span className={`drop-icon ${d.unlocked ? "open" : d.canOpen ? "ready" : "locked"}`} data-c={d.unlocked || d.canOpen ? undefined : (i % 4) + 1}>{d.unlocked ? <LockOpen size={20} /> : <Lock size={20} />}</span>
                 <span className="grow">
                   <b style={{ fontWeight: 700 }}>{d.place}</b>
                   <div className="small muted">{d.mine ? "You left this" : `From ${d.author}`} · {d.canOpen ? "You're here. Open it!" : d.unlocked ? `${d.opens} opened` : distance(d.distance) ? `${distance(d.distance)} away` : "Location off"}</div>

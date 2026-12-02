@@ -15,7 +15,7 @@ export function Haunts({ world }: { world: any }) {
       {world.haunts.length ? (
         <div className="list">
           {world.haunts.map((h: any, i: number) => (
-            <button key={h.id} className={`haunt item ${i === 0 ? "top" : ""}`} onClick={() => setEdit(h)}>
+            <button key={h.id} className={`haunt item ${i === 0 ? "top" : ""}`} data-c={i % 5} onClick={() => setEdit(h)}>
               <span className="rank"><span><b>{h.visits}</b><br /><small>{h.visits === 1 ? "visit" : "visits"}</small></span></span>
               <span className="grow">
                 <span className="nm">{h.name}</span>

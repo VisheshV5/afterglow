@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Camera, ChevronLeft, ChevronRight, Download, Film, Lock, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Camera, ChevronLeft, ChevronRight, Download, Film, Lock, Sparkles, Trash2, X } from "lucide-react";
 import { api, refresh, shortDate, toast, until, useLiveEvent, useNow } from "../lib";
 import { Avatar, HereNow, Print } from "../ui";
 
@@ -26,8 +26,8 @@ export function Rolls({ world }: { world: any }) {
         <section className="stack">
           <h2 className="h2">Developed</h2>
           <div className="rolls">
-            {done.map((r: any) => (
-              <a key={r.id} className="roll-card" href={`#/roll/${r.id}`}>
+            {done.map((r: any, i: number) => (
+              <a key={r.id} className="roll-card" data-c={i % 5} href={`#/roll/${r.id}`}>
                 <div className={`cover ${r.cover ? "" : "empty"}`}>{r.cover ? <img src={r.cover} alt="" loading="lazy" style={{ filter: "sepia(.14) saturate(1.18) contrast(1.06)" }} /> : <span><Film size={28} />No photos</span>}</div>
                 <div className="n">{r.name}</div>
                 <div className="tiny muted">{shortDate(r.developedAt ?? r.createdAt)} · {r.shots} photos</div>
@@ -42,7 +42,8 @@ export function Rolls({ world }: { world: any }) {
 
 function LiveRoll({ roll, bump }: { roll: any; bump: number }) {
   const [busy, setBusy] = useState(false);
-  const used = 27 - roll.left;
+  const total = roll.perPerson ?? 27;
+  const used = total - roll.left;
   async function develop() {
     if (!confirm(`Develop ${roll.name} now? Nobody can shoot into it after this.`)) return;
     setBusy(true);
@@ -66,8 +67,8 @@ function LiveRoll({ roll, bump }: { roll: any; bump: number }) {
         <div className="sub">{roll.shots === 1 ? "shot" : "shots"} on the roll from {roll.shooters} {roll.shooters === 1 ? "person" : "people"}. Develops {until(roll.developsAt)}.</div>
       </div>
       <div className="stack" style={{ gap: 8 }}>
-        <div className="tiny" style={{ color: "rgba(255,255,255,.72)" }}>Your shots: {used} of 27 used</div>
-        <div className="film" aria-hidden="true">{Array.from({ length: 27 }, (_, i) => <i key={i} className={i < used ? "used" : ""} />)}</div>
+        <div className="tiny" style={{ color: "rgba(255,255,255,.72)" }}>Your shots: {used} of {total} used</div>
+        <div className={`film ${total > 27 ? "long" : ""}`} aria-hidden="true">{Array.from({ length: total }, (_, i) => <i key={i} className={i < used ? "used" : ""} />)}</div>
       </div>
       <div className="row" style={{ gap: 8, position: "relative", zIndex: 1 }}>
         <button className="btn mint grow" onClick={() => (document.querySelector(".shutter") as HTMLButtonElement)?.click()} disabled={roll.left === 0}><Camera size={20} />Shoot</button>
@@ -77,12 +78,40 @@ function LiveRoll({ roll, bump }: { roll: any; bump: number }) {
   );
 }
 
-const IDEAS = ["Friday night", "Birthday", "Game night", "Road trip", "Beach day"];
-const WHEN: [string, number | null][] = [["Tomorrow morning", null], ["In 3 hours", 3], ["In 1 hour", 1]];
+const IDEAS = ["Friday night", "Birthday", "Game night", "Road trip", "Beach day", "Spring break"];
+// Develop times, worked out on the phone so "morning" means the phone's own morning.
+const morning = (daysAhead: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  d.setHours(10, 0, 0, 0);
+  return d;
+};
+const inHours = (h: number) => new Date(Date.now() + h * 3600000);
+const WHEN: { label: string; at: () => Date }[] = [
+  { label: "In 1 hour", at: () => inHours(1) },
+  { label: "In 3 hours", at: () => inHours(3) },
+  { label: "Tomorrow morning", at: () => morning(new Date().getHours() < 4 ? 0 : 1) },
+];
+const TRIP: { label: string; at: () => Date }[] = [
+  { label: "In 3 days", at: () => morning(3) },
+  { label: "In a week", at: () => morning(7) },
+  { label: "In 2 weeks", at: () => morning(14) },
+];
+const MAX_DAYS = 30;
+// Mirrors the server: trips get more shots each.
+const shotsFor = (at: Date) => {
+  const days = (at.getTime() - Date.now()) / 86400000;
+  return days <= 1.5 ? 27 : 27 * Math.min(4, 1 + Math.ceil(days / 4));
+};
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export function NewRoll({ world }: { world: any }) {
   const [name, setName] = useState("");
-  const [when, setWhen] = useState(0);
+  const [when, setWhen] = useState("Tomorrow morning");
+  const [date, setDate] = useState(() => ymd(morning(5)));
+  const picked = when === "date" ? new Date(`${date}T10:00`) : [...WHEN, ...TRIP].find((w) => w.label === when)!.at();
+  const valid = !isNaN(picked.getTime()) && picked.getTime() > Date.now() && picked.getTime() <= Date.now() + MAX_DAYS * 86400000;
+  const chip = (w: { label: string }) => <button type="button" key={w.label} className="chip" aria-pressed={when === w.label} onClick={() => setWhen(w.label)}>{w.label}</button>;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function submit(e: FormEvent) {
@@ -90,7 +119,7 @@ export function NewRoll({ world }: { world: any }) {
     setBusy(true);
     setErr("");
     try {
-      await api("/api/rolls", { body: { name, developInHours: WHEN[when][1] } });
+      await api("/api/rolls", { body: { name, developAt: picked.toISOString() } });
       toast("Roll started. Everyone can shoot now.", "good");
       location.hash = "#/roll";
       refresh();
@@ -113,11 +142,28 @@ export function NewRoll({ world }: { world: any }) {
       </div>
       <div className="field">
         <span className="label">Develops</span>
-        <div className="chips">{WHEN.map(([l], i) => <button type="button" key={l} className="chip" aria-pressed={when === i} onClick={() => setWhen(i)}>{l}</button>)}</div>
-        <p className="tiny muted">You can always develop it early.</p>
+        <div className="chips">{WHEN.map(chip)}</div>
+        <span className="small muted" style={{ marginTop: 6 }}>Going away for a while?</span>
+        <div className="chips">
+          {TRIP.map(chip)}
+          <button type="button" className="chip" aria-pressed={when === "date"} onClick={() => setWhen("date")}><CalendarDays size={16} style={{ verticalAlign: -3, marginRight: 6 }} />Pick a date</button>
+        </div>
+        {when === "date" && (
+          <input type="date" className="input" aria-label="Develop on" value={date} min={ymd(morning(1))} max={ymd(morning(MAX_DAYS - 1))} onChange={(e) => setDate(e.target.value)} />
+        )}
+        <div className={`card develop-summary ${valid ? "" : "bad"}`}>
+          {valid ? (
+            <>
+              <b>Develops {when.startsWith("In ") && picked.getTime() - Date.now() < 86400000 ? when.toLowerCase() : until(picked.toISOString())}</b>
+              <span className="small muted">Everyone gets {shotsFor(picked)} shots. You can always develop it early.</span>
+            </>
+          ) : (
+            <b>Pick a day within the next {MAX_DAYS} days.</b>
+          )}
+        </div>
       </div>
       {err && <p className="error" role="alert">{err}</p>}
-      <button className="btn block" disabled={busy || !name.trim()}><Camera size={20} />Start the roll</button>
+      <button className="btn block" disabled={busy || !name.trim() || !valid}><Camera size={20} />Start the roll</button>
     </form>
   );
 }

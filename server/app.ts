@@ -16,11 +16,12 @@ export const RULES = {
   hauntMeters: 150,
   visitGapHours: 3,
   shotsPerPerson: 27,
+  maxDevelopDays: 30,
   noteMax: 280,
   maxPhotoBytes: 8 * 1024 * 1024,
 };
 
-const COLORS = ["#2DA44E", "#E8743B", "#8250DF", "#0969DA", "#D63384", "#BF8700", "#1B7C83", "#CF222E", "#6E7781", "#57AB5A"];
+const COLORS = ["#2DA44E", "#FF6B3D", "#8B5CF6", "#1D8CF8", "#EC4899", "#E5A100", "#14B8A6", "#EF4444", "#6366F1", "#84CC16"];
 
 export function meters(aLat: number, aLng: number, bLat: number, bLng: number) {
   const R = 6371000, toRad = (d: number) => (d * Math.PI) / 180;
@@ -56,6 +57,12 @@ export class Hub {
     const msg = `data: ${JSON.stringify({ type, ...data })}\n\n`;
     for (const c of this.groups.get(groupId) ?? []) c.res.write(msg);
   }
+}
+
+/** One disposable's worth for a night out; trips get more: 3 days 54, a week 81, longer 108. */
+export function shotsFor(developsAt: Date, now = new Date()) {
+  const days = (developsAt.getTime() - now.getTime()) / 86400000;
+  return days <= 1.5 ? RULES.shotsPerPerson : RULES.shotsPerPerson * Math.min(4, 1 + Math.ceil(days / 4));
 }
 
 export function nextMorning(now = new Date()) {
@@ -275,7 +282,7 @@ export function createApp(ctx: Ctx) {
       hereNow: here && { count: here.count, place: here.place, includesMe: here.memberIds.includes(me.id) },
       rolls: rolls.map((r) => ({
         id: r.id, name: r.name, status: r.status, developsAt: r.develops_at, developedAt: r.developed_at, createdAt: r.created_at,
-        shots: r.shots, shooters: r.shooters, mine: r.mine, left: Math.max(0, RULES.shotsPerPerson - r.mine), isHost: r.host_id === me.id,
+        shots: r.shots, shooters: r.shooters, mine: r.mine, perPerson: r.shots_per_person, left: Math.max(0, r.shots_per_person - r.mine), isHost: r.host_id === me.id,
         cover: r.cover ? `/api/shots/${r.cover}` : null,
       })),
       drops,
@@ -476,11 +483,15 @@ export function createApp(ctx: Ctx) {
   on("POST", "/api/rolls", async (r) => {
     const m = need(r);
     const name = cleanName(r.body.name, 40);
+    // The phone sends the exact time (so "tomorrow morning" is in its own timezone); hours still work.
     const hours = Number(r.body.developInHours);
-    const developsAt = Number.isFinite(hours) && hours > 0 ? new Date(Date.now() + hours * 3600000) : nextMorning();
+    const developsAt = r.body.developAt ? new Date(String(r.body.developAt)) : Number.isFinite(hours) && hours > 0 ? new Date(Date.now() + hours * 3600000) : nextMorning();
+    if (isNaN(developsAt.getTime()) || developsAt.getTime() < Date.now() + 5 * 60000) throw new HttpError(400, "Pick a time to develop that's later than now.");
+    if (developsAt.getTime() > Date.now() + RULES.maxDevelopDays * 86400000) throw new HttpError(400, `Rolls can stay open for up to ${RULES.maxDevelopDays} days.`);
+    const perPerson = shotsFor(developsAt);
     const hauntId = m.lat != null ? await visit(m.group_id, m.lat, m.lng!, name) : null;
     const rid = id();
-    await db.q("insert into ag_rolls (id, group_id, name, host_id, develops_at, haunt_id) values ($1,$2,$3,$4,$5,$6)", [rid, m.group_id, name, m.id, developsAt, hauntId]);
+    await db.q("insert into ag_rolls (id, group_id, name, host_id, develops_at, haunt_id, shots_per_person) values ($1,$2,$3,$4,$5,$6,$7)", [rid, m.group_id, name, m.id, developsAt, hauntId, perPerson]);
     emit(m.group_id, "roll", { rollId: rid, by: m.name, byId: m.id, name });
     notify(m.group_id, { title: `${m.name} started a roll`, body: `"${name}" is open. Every shot stays sealed until it develops.`, url: `/#/roll/${rid}`, tag: `roll-${rid}` }, r.u?.id);
     return { id: rid };
@@ -505,9 +516,9 @@ export function createApp(ctx: Ctx) {
     const ok = await db.q(
       `insert into ag_shots (id, roll_id, member_id, file_key, content_type, lat, lng)
        select $1,$2,$3,$4,$5,$6,$7 where (select count(*) from ag_shots where roll_id = $2 and member_id = $3) < $8 returning id`,
-      [sid, roll.id, m.id, key, type, m.lat, m.lng, RULES.shotsPerPerson],
+      [sid, roll.id, m.id, key, type, m.lat, m.lng, roll.shots_per_person],
     );
-    if (!ok.length) throw new HttpError(409, `You've used all ${RULES.shotsPerPerson} shots on this roll.`);
+    if (!ok.length) throw new HttpError(409, `You've used all ${roll.shots_per_person} shots on this roll.`);
     try {
       await storage.put(key, r.raw, type);
     } catch (e) {
@@ -516,7 +527,7 @@ export function createApp(ctx: Ctx) {
     }
     const [c] = await db.q("select count(*)::int as n, (select count(*)::int from ag_shots where roll_id = $1 and member_id = $2) as mine from ag_shots where roll_id = $1", [roll.id, m.id]);
     emit(m.group_id, "shot", { rollId: roll.id, count: c.n, by: m.name, color: m.color });
-    return { count: c.n, mine: c.mine, left: RULES.shotsPerPerson - c.mine };
+    return { count: c.n, mine: c.mine, left: roll.shots_per_person - c.mine };
   });
 
   on("POST", "/api/rolls/:id/develop", async (r) => {

@@ -107,9 +107,9 @@ export function Nav({ view, world }: { view: string; world: any }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const open = world.rolls.find((r: any) => r.status === "open");
-  const tab = (href: string, label: string, icon: ReactNode, match: string[]) => (
-    <a href={href} aria-current={match.includes(view) ? "page" : undefined}>
-      {icon}
+  const tab = (href: string, label: string, icon: ReactNode, match: string[], tone: string) => (
+    <a href={href} data-tone={tone} aria-current={match.includes(view) ? "page" : undefined}>
+      <span className="nav-blob">{icon}</span>
       {label}
     </a>
   );
@@ -134,8 +134,8 @@ export function Nav({ view, world }: { view: string; world: any }) {
 
   return (
     <nav className="nav" aria-label="Main">
-      {tab("#/map", "Map", <MapIcon size={24} />, ["map", "drop"])}
-      {tab("#/roll", "Rolls", <Film size={24} />, ["roll", "album"])}
+      {tab("#/map", "Map", <MapIcon size={24} />, ["map", "drop"], "sky")}
+      {tab("#/roll", "Rolls", <Film size={24} />, ["roll", "album"], "pink")}
       <button
         className={`shutter ${open ? "" : "idle"}`}
         disabled={busy}
@@ -146,8 +146,8 @@ export function Nav({ view, world }: { view: string; world: any }) {
         {open && <span className="count">{open.left}</span>}
       </button>
       <input ref={input} type="file" accept="image/*" capture="environment" hidden onChange={(e) => shoot(e.target.files)} />
-      {tab("#/haunts", "Haunts", <MapPin size={24} />, ["haunts"])}
-      {tab("#/crew", "Crew", <Users size={24} />, ["crew"])}
+      {tab("#/haunts", "Haunts", <MapPin size={24} />, ["haunts"], "sun")}
+      {tab("#/crew", "Crew", <Users size={24} />, ["crew"], "lilac")}
     </nav>
   );
 }
