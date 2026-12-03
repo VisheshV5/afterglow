@@ -481,3 +481,11 @@ input[type="date"].input { appearance: none; -webkit-appearance: none; display: 
 @media (prefers-reduced-motion: reduce) { .mk-me i, .mk-badge, .mk-drop.ready { animation: none; } }
 .mk-drop-wrap { padding: 0 0 6px; }
 .haunt-drops li.tap { cursor: pointer; } .haunt-drops li.tap:active { transform: scale(0.99); }
+
+/* Map key: tiny copies of the real markers. */
+.map-key { flex-wrap: wrap; gap: 8px 14px; color: var(--ink-2); }
+.map-key .key { height: 20px; min-width: 20px; padding: 0; border-width: 1.5px; animation: none; display: inline-grid; place-items: center; font-size: 0; }
+.map-key .mk-haunt-name.key { width: 30px; line-height: 17px; font-size: 11px; text-align: center; }
+.map-key .mk-haunt-name.key::before { content: "★"; }
+.key-me { width: 13px; height: 13px; border-radius: 50%; background: var(--green); border: 2.5px solid #fff; box-shadow: 0 0 0 3px rgba(45, 164, 78, 0.25), 0 1px 3px rgba(13, 31, 20, 0.3); display: inline-block; }
+.mk-drop-label { font: 700 11.5px var(--font); color: var(--sky-ink); background: rgba(255, 255, 255, 0.9); padding: 2px 7px; border-radius: 999px; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }

@@ -154,12 +154,23 @@ export function MapPage({ world, loc }: { world: any; loc: Loc }) {
           ) : (
             <Radar world={world} onPick={(k, id) => setPick({ k, id })} />
           )}
-          <div className="legend">
-            <span><i className="dot" style={{ background: "#fff", border: "2px solid #2F9BFF" }} />Locked drop</span>
-            <span><i className="dot" style={{ background: "#2DA44E" }} />Opened</span>
-            <span><i className="dot" style={{ background: "#FFC22E" }} />Haunt</span>
-            {world.rolls.some((r: any) => r.hauntId) && <span><i className="dot" style={{ background: "#FF4F8B" }} />Roll</span>}
-          </div>
+          {canDrawMap() ? (
+            // The key uses the same shapes as the map, so each one reads at a glance.
+            <div className="legend map-key">
+              <span><i className="key-me" />You</span>
+              <span><i className="mk-haunt-name key" />Haunt</span>
+              <span><i className="mk-badge drop key"><Lock size={12} strokeWidth={2.6} /></i>Sealed drop</span>
+              <span><i className="mk-badge drop open key"><LockOpen size={12} strokeWidth={2.6} /></i>Can open / opened</span>
+              <span><i className="mk-badge roll key"><Film size={12} strokeWidth={2.6} /></i>Roll</span>
+            </div>
+          ) : (
+            <div className="legend">
+              <span><i className="dot" style={{ background: "#fff", border: "2px solid #2F9BFF" }} />Locked drop</span>
+              <span><i className="dot" style={{ background: "#2DA44E" }} />Opened</span>
+              <span><i className="dot" style={{ background: "#FFC22E" }} />Haunt</span>
+              {world.rolls.some((r: any) => r.hauntId) && <span><i className="dot" style={{ background: "#FF4F8B" }} />Roll</span>}
+            </div>
+          )}
         </>
       )}
       <a className="btn block" href="#/drop/new"><Plus size={20} />Leave a drop here</a>

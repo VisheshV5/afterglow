@@ -94,13 +94,15 @@ export default function RealMap({ world, onPick }: { world: any; onPick: (k: str
     // Drops left somewhere that isn't a haunt get their own pin.
     world.drops.filter((d: any) => !d.hauntId || !world.haunts.some((h: any) => h.id === d.hauntId)).forEach((d: any) => {
       const state = d.unlocked ? "open" : d.canOpen ? "ready" : "locked";
-      // MapLibre owns the marker's transform, so the tilted pin shape lives on an inner element.
-      const wrap = el("div", "mk-drop-wrap");
-      const pin = el("button", `mk-drop ${state}`, `<span>${d.unlocked ? OPEN : LOCK}</span>`);
+      // Same round badge as on a haunt tag (and in the key), with the place name beside it.
+      const wrap = el("div", "mk-haunt");
+      const pin = el("button", `mk-badge drop ${state === "locked" ? "" : state}`, d.unlocked ? OPEN : LOCK);
       pin.setAttribute("aria-label", `${d.unlocked ? "Opened" : d.canOpen ? "Ready to open" : "Locked"} drop at ${d.place}`);
       pin.onclick = () => pick.current("drop", d.id);
-      wrap.append(pin);
-      add(wrap, d.lng, d.lat, "bottom");
+      const label = el("span", "mk-drop-label");
+      label.textContent = d.place;
+      wrap.append(pin, label);
+      add(wrap, d.lng, d.lat, "left");
     });
 
     add(el("div", "mk-me", "<i></i>"), me.lng, me.lat, "center");
