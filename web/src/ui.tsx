@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { Map as MapIcon, Film, MapPin, Users, Camera, X, Sparkles, Lock, LockOpen } from "lucide-react";
-import { api, hash, onToast, refresh, shrink, stamp, toast, useLiveEvent, vibrate } from "./lib";
+import { api, hash, onToast, refresh, shotTime, shrink, stamp, toast, useLiveEvent, vibrate } from "./lib";
 
 export function Logo({ size = 30 }: { size?: number }) {
   return (
@@ -35,20 +35,24 @@ export function Avatars({ people, max = 5 }: { people: { name: string; color: st
 }
 
 // A film print: warm grade, grain, vignette, an occasional light leak, the orange date stamp.
-export function Print({ id, src, date, by, developing, delay = 0, onClick, style }: { id: string; src: string; date: string; by?: string; developing?: boolean; delay?: number; onClick?: () => void; style?: React.CSSProperties }) {
+export function Print({ id, src, date, by, developing, delay = 0, onClick, style, chips }: { id: string; src: string; date: string; by?: string; developing?: boolean; delay?: number; onClick?: () => void; style?: React.CSSProperties; chips?: ReactNode }) {
   const h = hash(id);
   const leak = h > 0.62;
   const corner = h > 0.81 ? "100% 0%" : "0% 100%";
   const tilt = (hash(id + "t") - 0.5) * 4;
   const Tag = onClick ? "button" : "div";
   return (
-    <Tag className={`print ${developing ? "developing" : ""}`} onClick={onClick} style={{ transform: `rotate(${tilt}deg)`, ...style }} aria-label={onClick ? (by ? `Photo by ${by}` : "Photo") : undefined}>
+    <Tag className={`print ${developing ? "developing" : ""}`} onClick={onClick} style={{ transform: `rotate(${tilt}deg)`, ...style }} aria-label={onClick ? `Photo${by ? ` by ${by}` : ""}, ${shotTime(date)}` : undefined}>
       <div className="frame">
         <img src={src} alt="" loading="lazy" style={developing ? { animationDelay: `${delay}ms` } : undefined} />
         {leak && <div className="leak" style={{ background: `radial-gradient(circle at ${corner}, rgba(255,120,60,0.75), rgba(255,60,90,0.35) 28%, transparent 55%)` }} />}
         <span className="date">{stamp(date)}</span>
       </div>
-      {by && <span className="by">{by}</span>}
+      {chips && <span className="print-chips">{chips}</span>}
+      <span className="caption">
+        {by && <span className="by">{by}</span>}
+        <time className="when" dateTime={date}>{shotTime(date)}</time>
+      </span>
     </Tag>
   );
 }
@@ -220,5 +224,40 @@ export function DesktopAside() {
         </div>
       )}
     </aside>
+  );
+}
+
+export const REACTIONS = ["❤️", "😂", "🔥", "😮", "🥹"];
+
+// A row of reactions under a photo or drop. Tap one to react, tap it again to take it back.
+export function Reactions({ kind, id, value, onChange }: { kind: "shot" | "drop"; id: string; value?: { counts: Record<string, number>; mine: string | null } | null; onChange?: () => void }) {
+  const [v, setV] = useState(value ?? { counts: {}, mine: null });
+  useEffect(() => setV(value ?? { counts: {}, mine: null }), [JSON.stringify(value), id]);
+  async function react(e: string) {
+    const counts = { ...v.counts };
+    if (v.mine) counts[v.mine] = Math.max(0, (counts[v.mine] ?? 1) - 1);
+    const mine = v.mine === e ? null : e;
+    if (mine) counts[mine] = (counts[mine] ?? 0) + 1;
+    setV({ counts, mine });
+    vibrate(10);
+    try {
+      setV(await api("/api/reactions", { body: { kind, id, emoji: e } }));
+      onChange?.();
+    } catch (err: any) {
+      setV(v);
+      toast(err.message, "bad");
+    }
+  }
+  return (
+    <div className="reacts" role="group" aria-label="Reactions">
+      {REACTIONS.map((e) => {
+        const n = v.counts[e] ?? 0;
+        return (
+          <button key={e} type="button" className={`react ${v.mine === e ? "on" : ""}`} aria-pressed={v.mine === e} aria-label={`${e} ${n}`} onClick={() => react(e)}>
+            <span className="emoji">{e}</span>{n > 0 && <span className="n">{n}</span>}
+          </button>
+        );
+      })}
+    </div>
   );
 }

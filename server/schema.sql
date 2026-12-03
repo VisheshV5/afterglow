@@ -143,3 +143,25 @@ create table if not exists ag_events (
 );
 create index if not exists ag_events_group on ag_events(group_id, id);
 alter table ag_events enable row level security;
+
+-- Comments on developed photos.
+create table if not exists ag_comments (
+  id text primary key,
+  shot_id text not null references ag_shots(id) on delete cascade,
+  member_id text not null references ag_members(id) on delete cascade,
+  body text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists ag_comments_shot on ag_comments (shot_id, created_at);
+alter table ag_comments enable row level security;
+
+-- Reactions on developed photos and opened drops: one per person per thing.
+create table if not exists ag_reactions (
+  kind text not null check (kind in ('shot', 'drop')),
+  target_id text not null,
+  member_id text not null references ag_members(id) on delete cascade,
+  emoji text not null,
+  created_at timestamptz not null default now(),
+  primary key (kind, target_id, member_id)
+);
+alter table ag_reactions enable row level security;

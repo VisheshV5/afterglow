@@ -18,6 +18,8 @@ export const RULES = {
   shotsPerPerson: 27,
   maxDevelopDays: 30,
   noteMax: 280,
+  commentMax: 280,
+  reactions: ["❤️", "😂", "🔥", "😮", "🥹"],
   maxPhotoBytes: 8 * 1024 * 1024,
 };
 
@@ -207,6 +209,21 @@ export function createApp(ctx: Ctx) {
     }
   }
 
+  // Reactions for a set of photos or drops: counts per emoji, plus which one is mine.
+  async function reactionsFor(kind: "shot" | "drop", ids: string[], memberId: string) {
+    const out = new Map<string, { counts: Record<string, number>; mine: string | null }>();
+    for (const i of ids) out.set(i, { counts: {}, mine: null });
+    if (!ids.length) return out;
+    const rows = await db.q("select target_id, member_id, emoji from ag_reactions where kind = $1 and target_id = any($2) order by created_at", [kind, ids]);
+    for (const r of rows) {
+      const o = out.get(r.target_id);
+      if (!o) continue;
+      o.counts[r.emoji] = (o.counts[r.emoji] ?? 0) + 1;
+      if (r.member_id === memberId) o.mine = r.emoji;
+    }
+    return out;
+  }
+
   async function newMember(groupId: string, userId: string, name: string, isHost: boolean) {
     const n = (await db.q<{ n: number }>("select count(*)::int as n from ag_members where group_id = $1", [groupId]))[0].n;
     const m = { id: id(), token: token(), color: COLORS[n % COLORS.length] };
@@ -268,6 +285,8 @@ export function createApp(ctx: Ctx) {
         note: unlocked ? d.note : null, photo: unlocked && d.photo_key ? `/api/drops/${d.id}/photo` : null,
       };
     });
+    const dropReacts = await reactionsFor("drop", drops.filter((d) => d.unlocked).map((d) => d.id), me.id);
+    for (const d of drops as any[]) d.reactions = dropReacts.get(d.id) ?? null;
 
     const haunts = (await db.q(
       `select h.*, (select count(*)::int from ag_drops d where d.haunt_id = h.id) as drops, (select count(*)::int from ag_rolls r where r.haunt_id = h.id) as rolls
@@ -554,10 +573,21 @@ export function createApp(ctx: Ctx) {
       ? await db.q("select s.id, s.taken_at, s.member_id, a.name, a.color from ag_shots s join ag_members a on a.id = s.member_id where s.roll_id = $1 and not s.hidden order by s.taken_at", [roll.id])
       : [];
     const [count] = await db.q("select count(*)::int as n from ag_shots where roll_id = $1 and not hidden", [roll.id]);
+    const comments = developed
+      ? await db.q(
+          `select c.id, c.shot_id, c.member_id, c.body, c.created_at, a.name, a.color from ag_comments c
+             join ag_members a on a.id = c.member_id join ag_shots s on s.id = c.shot_id
+            where s.roll_id = $1 order by c.created_at`,
+          [roll.id],
+        )
+      : [];
+    const reacts = await reactionsFor("shot", developed ? shots.map((s: any) => s.id) : [], m.id);
+    const commentsFor = (sid: string) =>
+      comments.filter((c) => c.shot_id === sid).map((c) => ({ id: c.id, body: c.body, at: c.created_at, by: c.name, color: c.color, mine: c.member_id === m.id }));
     return {
       id: roll.id, name: roll.name, status: roll.status, developsAt: roll.develops_at, developedAt: roll.developed_at, createdAt: roll.created_at,
       isHost: roll.host_id === m.id, count: count.n, shooters,
-      shots: shots.map((s) => ({ id: s.id, url: `/api/shots/${s.id}`, takenAt: s.taken_at, by: s.name, color: s.color, mine: s.member_id === m.id })),
+      shots: shots.map((s) => ({ id: s.id, url: `/api/shots/${s.id}`, takenAt: s.taken_at, by: s.name, color: s.color, mine: s.member_id === m.id, comments: commentsFor(s.id), reactions: reacts.get(s.id) })),
     };
   });
 
@@ -575,6 +605,86 @@ export function createApp(ctx: Ctx) {
     res.writeHead(200, { "Content-Type": s.content_type, "Cache-Control": "private, max-age=86400", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "X-Content-Type-Options": "nosniff" });
     res.end(f.data);
     return undefined;
+  });
+
+  // Comments: only on developed photos in your own crew.
+  on("POST", "/api/shots/:id/comments", async (r) => {
+    const m = need(r);
+    const body = String(r.body?.body ?? "").trim().replace(/\s+/g, " ");
+    if (!body) throw new HttpError(400, "Write something first.");
+    if (body.length > RULES.commentMax) throw new HttpError(400, `Keep it under ${RULES.commentMax} characters.`);
+    const [s] = await db.q(
+      `select s.id, s.roll_id, s.member_id, r.status, r.name as roll_name, a.user_id as owner_user from ag_shots s
+         join ag_rolls r on r.id = s.roll_id join ag_members a on a.id = s.member_id
+        where s.id = $1 and r.group_id = $2 and not s.hidden`,
+      [r.params.id, m.group_id],
+    );
+    if (!s) throw new HttpError(404, "Photo not found.");
+    if (s.status !== "developed") throw new HttpError(409, "You can comment once the roll develops.");
+    const cid = id();
+    await db.q("insert into ag_comments (id, shot_id, member_id, body) values ($1,$2,$3,$4)", [cid, s.id, m.id, body]);
+    emit(m.group_id, "comment", { rollId: s.roll_id, shotId: s.id, by: m.name });
+    if (s.member_id !== m.id && s.owner_user)
+      notifyUser(s.owner_user, { title: `${m.name} commented on your photo`, body: body.length > 90 ? body.slice(0, 89) + "…" : body, url: `/#/roll/${s.roll_id}`, tag: `comment-${s.id}` });
+    return { id: cid };
+  });
+
+  // React to a developed photo or a drop you've opened. Same emoji again (or none) takes it back.
+  on("POST", "/api/reactions", async (r) => {
+    const m = need(r);
+    const kind = r.body?.kind, tid = String(r.body?.id ?? ""), emoji = r.body?.emoji ?? null;
+    if (kind !== "shot" && kind !== "drop") throw new HttpError(400, "Unknown thing to react to.");
+    if (emoji !== null && !RULES.reactions.includes(emoji)) throw new HttpError(400, "Pick one of the reactions.");
+    let owner: string | null = null, url = "/#/map", what = "drop";
+    if (kind === "shot") {
+      const [s] = await db.q(
+        `select s.id, s.roll_id, s.member_id, r.status from ag_shots s join ag_rolls r on r.id = s.roll_id
+          where s.id = $1 and r.group_id = $2 and not s.hidden`,
+        [tid, m.group_id],
+      );
+      if (!s) throw new HttpError(404, "Photo not found.");
+      if (s.status !== "developed") throw new HttpError(409, "You can react once the roll develops.");
+      owner = s.member_id; url = `/#/roll/${s.roll_id}`; what = "photo";
+    } else {
+      const [d] = await db.q(
+        `select d.id, d.member_id, exists(select 1 from ag_drop_opens o where o.drop_id = d.id and o.member_id = $3) as opened
+           from ag_drops d where d.id = $1 and d.group_id = $2`,
+        [tid, m.group_id, m.id],
+      );
+      if (!d) throw new HttpError(404, "Drop not found.");
+      if (d.member_id !== m.id && !d.opened) throw new HttpError(403, "Open the drop first.");
+      owner = d.member_id;
+    }
+    const [had] = await db.q("select emoji from ag_reactions where kind = $1 and target_id = $2 and member_id = $3", [kind, tid, m.id]);
+    if (emoji === null || had?.emoji === emoji) {
+      await db.q("delete from ag_reactions where kind = $1 and target_id = $2 and member_id = $3", [kind, tid, m.id]);
+    } else {
+      await db.q(
+        `insert into ag_reactions (kind, target_id, member_id, emoji) values ($1,$2,$3,$4)
+           on conflict (kind, target_id, member_id) do update set emoji = excluded.emoji, created_at = now()`,
+        [kind, tid, m.id, emoji],
+      );
+      if (!had && owner !== m.id) {
+        const u = owner ? await userOf(owner) : null;
+        if (u) notifyUser(u, { title: `${m.name} reacted ${emoji} to your ${what}`, body: "Tap to see it.", url, tag: `react-${tid}` });
+      }
+    }
+    emit(m.group_id, "reaction", { kind, id: tid });
+    return (await reactionsFor(kind, [tid], m.id)).get(tid);
+  });
+
+  on("DELETE", "/api/comments/:id", async (r) => {
+    const m = need(r);
+    const [c] = await db.q(
+      `select c.id, c.member_id, s.roll_id, r.host_id from ag_comments c join ag_shots s on s.id = c.shot_id join ag_rolls r on r.id = s.roll_id
+        where c.id = $1 and r.group_id = $2`,
+      [r.params.id, m.group_id],
+    );
+    if (!c) throw new HttpError(404, "Comment not found.");
+    if (c.member_id !== m.id && c.host_id !== m.id) throw new HttpError(403, "You can only delete your own comments.");
+    await db.q("delete from ag_comments where id = $1", [c.id]);
+    emit(m.group_id, "comment", { rollId: c.roll_id });
+    return { ok: true };
   });
 
   on("DELETE", "/api/shots/:id", async (r) => {
@@ -651,6 +761,7 @@ export function createApp(ctx: Ctx) {
   on("DELETE", "/api/drops/:id", async (r) => {
     const m = need(r);
     const [d] = await db.q("delete from ag_drops where id = $1 and member_id = $2 returning photo_key", [r.params.id, m.id]);
+    if (d) await db.q("delete from ag_reactions where kind = 'drop' and target_id = $1", [r.params.id]);
     if (!d) throw new HttpError(404, "Not found.");
     if (d.photo_key) await storage.del(d.photo_key).catch(() => {});
     emit(m.group_id, "drop");

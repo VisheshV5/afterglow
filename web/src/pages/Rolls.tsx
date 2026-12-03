@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, CalendarDays, Camera, ChevronLeft, ChevronRight, Download, Film, Lock, Sparkles, Trash2, X } from "lucide-react";
-import { api, refresh, shortDate, toast, until, useLiveEvent, useNow } from "../lib";
-import { Avatar, HereNow, Print } from "../ui";
+import { ArrowLeft, CalendarDays, Camera, ChevronLeft, ChevronRight, Download, Film, Lock, MessageCircle, Send, Sparkles, Trash2, X } from "lucide-react";
+import { ago, api, fetchPhotos, refresh, savePhotos, shortDate, toast, until, useLiveEvent, useNow, usesShareSheet } from "../lib";
+import { Avatar, HereNow, Print, Reactions } from "../ui";
 
 export function Rolls({ world }: { world: any }) {
   useNow(30000);
@@ -176,7 +176,7 @@ export function Album({ id }: { id: string }) {
   const [fresh] = useState(() => !localStorage.getItem(seenKey));
   const load = () => api(`/api/rolls/${id}`).then(setRoll, (e) => setErr(e.message));
   useEffect(() => void load(), [id]);
-  useLiveEvent((e) => (e.type === "developed" || e.type === "shot") && load());
+  useLiveEvent((e) => ["developed", "shot", "comment", "reaction"].includes(e.type) && load());
   useEffect(() => {
     if (roll?.status === "developed") localStorage.setItem(seenKey, "1");
   }, [roll?.status]);
@@ -223,18 +223,81 @@ export function Album({ id }: { id: string }) {
           <a className="btn" href="#/roll/new"><Camera size={18} />Start a new roll</a>
         </div>
       )}
+      {roll.shots.length > 0 && <SaveAll shots={roll.shots} name={roll.name} />}
       <div className="prints">
-        {roll.shots.map((s: any, i: number) => <Print key={s.id} id={s.id} src={s.url} date={s.takenAt} by={s.by} developing={fresh} delay={i * 180} onClick={() => setView(i)} />)}
+        {roll.shots.map((s: any, i: number) => <Print key={s.id} id={s.id} src={s.url} date={s.takenAt} by={s.by} developing={fresh} delay={i * 180} onClick={() => setView(i)} chips={<Chips s={s} />} />)}
       </div>
-      {view != null && <Viewer shots={roll.shots} index={view} setIndex={setView} isHost={roll.isHost} onRemoved={load} />}
+      {view != null && <Viewer shots={roll.shots} name={roll.name} index={view} setIndex={setView} isHost={roll.isHost} onChanged={load} />}
     </div>
   );
 }
 
-function Viewer({ shots, index, setIndex, isHost, onRemoved }: { shots: any[]; index: number; setIndex: (i: number | null) => void; isHost: boolean; onRemoved: () => void }) {
+// Reaction and comment counts on a print in the album grid.
+function Chips({ s }: { s: any }) {
+  const counts = s.reactions?.counts ?? {};
+  const top = Object.entries(counts).filter(([, n]) => (n as number) > 0).sort((a, b) => (b[1] as number) - (a[1] as number));
+  const total = top.reduce((t, [, n]) => t + (n as number), 0);
+  const talk = s.comments?.length ?? 0;
+  if (!total && !talk) return null;
+  return (
+    <>
+      {total > 0 && <span className="print-chip">{top.slice(0, 2).map(([e]) => e).join("")} {total}</span>}
+      {talk > 0 && <span className="print-chip"><MessageCircle aria-hidden="true" />{talk}</span>}
+    </>
+  );
+}
+
+// Save every photo on the roll. On a phone the first tap gets the photos and the
+// second opens the share sheet (it has to come straight from a tap); computers just download.
+function SaveAll({ shots, name }: { shots: any[]; name: string }) {
+  const [state, setState] = useState<"idle" | "getting" | "ready">("idle");
+  const [files, setFiles] = useState<File[] | null>(null);
+  useEffect(() => (setFiles(null), setState("idle")), [shots.length]);
+  async function save(f: File[]) {
+    const r = await savePhotos(f);
+    if (r === "tap-again") return setState("ready");
+    setState(usesShareSheet(f) ? "ready" : "idle");
+    if (r === "saved") toast(f.length === 1 ? "Saved the photo." : `Saved ${f.length} photos.`);
+  }
+  async function go() {
+    if (files) return save(files);
+    setState("getting");
+    try {
+      const f = await fetchPhotos(shots, name);
+      setFiles(f);
+      if (usesShareSheet(f)) setState("ready");
+      else await save(f);
+    } catch {
+      setState("idle");
+      toast("Couldn't get the photos. Try again.", "bad");
+    }
+  }
+  const n = shots.length;
+  return (
+    <button className={`btn block ${state === "ready" ? "" : "ghost"}`} onClick={go} disabled={state === "getting"}>
+      <Download size={18} />
+      {state === "getting" ? `Getting ${n} photos…` : state === "ready" ? (n === 1 ? "Save the photo to your phone" : `Save ${n} photos to your phone`) : n === 1 ? "Save the photo" : `Save all ${n} photos`}
+    </button>
+  );
+}
+
+function Viewer({ shots, name, index, setIndex, isHost, onChanged }: { shots: any[]; name: string; index: number; setIndex: (i: number | null) => void; isHost: boolean; onChanged: () => void }) {
   const s = shots[index];
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [file, setFile] = useState<File[] | null>(null);
+  useEffect(() => setDraft(""), [s?.id]);
+  // Get this photo ready to save as soon as it's open, so the save tap can open the share sheet.
+  useEffect(() => {
+    if (!s) return;
+    let live = true;
+    setFile(null);
+    fetchPhotos([s], name, index + 1).then((f) => live && setFile(f), () => {});
+    return () => void (live = false);
+  }, [s?.id]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
       if (e.key === "Escape") setIndex(null);
       if (e.key === "ArrowRight") setIndex(Math.min(shots.length - 1, index + 1));
       if (e.key === "ArrowLeft") setIndex(Math.max(0, index - 1));
@@ -248,23 +311,72 @@ function Viewer({ shots, index, setIndex, isHost, onRemoved }: { shots: any[]; i
     await api(`/api/shots/${s.id}`, { method: "DELETE" });
     toast("Removed.");
     setIndex(null);
-    onRemoved();
+    onChanged();
   }
+  async function save() {
+    try {
+      const r = await savePhotos(file ?? (await fetchPhotos([s], name, index + 1)));
+      if (r === "tap-again") toast("Photo ready. Tap save again.");
+      else if (r === "saved") toast("Saved.");
+    } catch {
+      toast("Couldn't get the photo. Try again.", "bad");
+    }
+  }
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    const body = draft.trim();
+    if (!body) return;
+    setSending(true);
+    try {
+      await api(`/api/shots/${s.id}/comments`, { body: { body } });
+      setDraft("");
+      onChanged();
+    } catch (err: any) {
+      toast(err.message, "bad");
+    } finally {
+      setSending(false);
+    }
+  }
+  async function unsay(id: string) {
+    await api(`/api/comments/${id}`, { method: "DELETE" }).catch((err) => toast(err.message, "bad"));
+    onChanged();
+  }
+  const comments = s.comments ?? [];
   return (
     <div className="viewer" role="dialog" aria-modal="true" aria-label="Photo">
       <div className="bar">
         <button className="icon-btn" onClick={() => setIndex(null)} aria-label="Close"><X size={20} /></button>
-        <span className="small" style={{ opacity: 0.8 }}>{index + 1} of {shots.length} · by {s.by}</span>
+        <span className="small" style={{ opacity: 0.8 }}>{index + 1} of {shots.length}</span>
         <div className="row" style={{ gap: 8 }}>
-          <a className="icon-btn" href={s.url} download={`afterglow-${index + 1}.jpg`} aria-label="Save photo"><Download size={18} /></a>
+          <button className="icon-btn" onClick={save} aria-label="Save photo"><Download size={18} /></button>
           {(s.mine || isHost) && <button className="icon-btn" onClick={remove} aria-label="Remove photo"><Trash2 size={18} /></button>}
         </div>
       </div>
-      <Print id={s.id} src={s.url} date={s.takenAt} style={{ transform: "none" }} />
-      <div className="row between">
-        <button className="icon-btn" onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0} aria-label="Previous"><ChevronLeft /></button>
-        <button className="icon-btn" onClick={() => setIndex(Math.min(shots.length - 1, index + 1))} disabled={index === shots.length - 1} aria-label="Next"><ChevronRight /></button>
+      <div className="viewer-body">
+        <div className="viewer-photo">
+          <button className="icon-btn flip prev" onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0} aria-label="Previous"><ChevronLeft /></button>
+          <Print id={s.id} src={s.url} date={s.takenAt} by={s.by} style={{ transform: "none" }} />
+          <button className="icon-btn flip next" onClick={() => setIndex(Math.min(shots.length - 1, index + 1))} disabled={index === shots.length - 1} aria-label="Next"><ChevronRight /></button>
+        </div>
+        <Reactions kind="shot" id={s.id} value={s.reactions} onChange={onChanged} />
+        <section className="comments" aria-label="Comments">
+          {comments.length === 0 && <p className="comments-empty">No comments yet. Say something about this one.</p>}
+          {comments.map((c: any) => (
+            <div key={c.id} className="comment">
+              <Avatar name={c.by} color={c.color} size="sm" />
+              <div className="comment-body">
+                <div><b>{c.mine ? "You" : c.by}</b> <span className="comment-at">{ago(c.at)}</span></div>
+                <p>{c.body}</p>
+              </div>
+              {(c.mine || isHost) && <button className="comment-x" onClick={() => unsay(c.id)} aria-label="Delete comment"><X size={14} /></button>}
+            </div>
+          ))}
+        </section>
       </div>
+      <form className="comment-form" onSubmit={send}>
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={280} placeholder="Add a comment" aria-label="Add a comment" enterKeyHint="send" />
+        <button className="icon-btn" disabled={sending || !draft.trim()} aria-label="Post comment"><Send size={18} /></button>
+      </form>
     </div>
   );
 }

@@ -241,6 +241,51 @@ export function stamp(iso: string) {
   const d = new Date(iso);
   return `'${String(d.getFullYear()).slice(2)} ${String(d.getMonth() + 1).padStart(2, " ")} ${String(d.getDate()).padStart(2, "0")}`;
 }
+// When a photo was taken, for the print's white border: "Fri 11:42 pm".
+export function shotTime(iso: string) {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString([], { weekday: "short" });
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?([AP])M$/i, (_, a) => ` ${a.toLowerCase()}m`);
+  return `${day} ${t}`;
+}
+
+// Save photos to the phone. Phones get the share sheet ("Save Image" / "Save to Photos");
+// computers get ordinary downloads. Returns false if the share sheet needs a fresh tap.
+export async function fetchPhotos(shots: { url: string }[], name: string, first = 1) {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "afterglow";
+  return Promise.all(
+    shots.map(async (s, i) => {
+      const b = await (await fetch(s.url, { credentials: "same-origin" })).blob();
+      const ext = b.type.includes("png") ? "png" : b.type.includes("webp") ? "webp" : "jpg";
+      return new File([b], `${slug}-${String(first + i).padStart(2, "0")}.${ext}`, { type: b.type || "image/jpeg" });
+    }),
+  );
+}
+// Phones need the share sheet opened straight from a tap, so fetch first, then save on the next tap.
+export const usesShareSheet = (files?: File[]) => matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.(files ? { files } : { files: [new File([], "x.jpg", { type: "image/jpeg" })] });
+export async function savePhotos(files: File[]): Promise<"saved" | "cancelled" | "tap-again"> {
+  if (usesShareSheet(files)) {
+    try {
+      await navigator.share({ files });
+      return "saved";
+    } catch (e: any) {
+      if (e?.name === "NotAllowedError") return "tap-again";
+      if (e?.name === "AbortError") return "cancelled";
+    }
+  }
+  for (const f of files) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(f);
+    a.download = f.name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    if (files.length > 1) await new Promise((r) => setTimeout(r, 250));
+  }
+  return "saved";
+}
+
 // Stable per-id pseudo-random number, for tilts and light leaks that don't jump around.
 export function hash(s: string) {
   let h = 2166136261;

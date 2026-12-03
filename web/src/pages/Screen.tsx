@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { ArrowLeft, Camera, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Camera, Images, Sparkles, X } from "lucide-react";
 import { api, flag, toast, useLiveEvent } from "../lib";
 import { Avatar, Flash, Logo, Print, flash } from "../ui";
 
@@ -13,6 +13,12 @@ export function Screen() {
   const [finale, setFinale] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // Which roll is on the screen. Empty means the newest live one; remembered on this laptop.
+  const [pick, setPick] = useState(() => localStorage.getItem("ag-screen-roll") ?? "");
+  const choose = (id: string) => {
+    setPick(id);
+    id ? localStorage.setItem("ag-screen-roll", id) : localStorage.removeItem("ag-screen-roll");
+  };
 
   const load = () => api("/api/projector").then(setP, (e) => setErr(e.message));
   useEffect(() => void load(), []);
@@ -27,7 +33,7 @@ export function Screen() {
       flash();
       setBump(Date.now());
       setTicks((t) => [{ id: Date.now() + Math.random(), by: e.by, color: e.color }, ...t].slice(0, 6));
-      setP((x: any) => (x?.activeRoll && e.rollId === x.activeRoll.id ? { ...x, activeRoll: { ...x.activeRoll, shots: e.count } } : x));
+      setP((x: any) => (x ? { ...x, rolls: x.rolls.map((r: any) => (r.id === e.rollId ? { ...r, shots: e.count } : r)) } : x));
     }
     if (e.type !== "hello") load();
   });
@@ -35,7 +41,8 @@ export function Screen() {
   async function startRoll() {
     setBusy(true);
     try {
-      await api("/api/rolls", { body: { name: "Club night", developInHours: 3 } });
+      const made = await api("/api/rolls", { body: { name: "Club night", developInHours: 3 } });
+      choose(made.id);
       await load();
     } catch (e: any) {
       toast(e.message, "bad");
@@ -44,11 +51,11 @@ export function Screen() {
     }
   }
   async function develop() {
-    const roll = p.activeRoll;
     setBusy(true);
     try {
-      await api(`/api/rolls/${roll.id}/develop`, { body: {} });
-      setFinale(await api(`/api/rolls/${roll.id}`));
+      const id = roll.id;
+      await api(`/api/rolls/${id}/develop`, { body: {} });
+      setFinale(await api(`/api/rolls/${id}`));
       load();
     } catch (e: any) {
       toast(e.message, "bad");
@@ -62,8 +69,12 @@ export function Screen() {
 
   if (err) return <div className="app stack" style={{ paddingTop: 60 }}><h1 className="title">Big screen mode</h1><p className="muted">{err}</p><a className="btn" href="#/">Back</a></div>;
   if (!p) return null;
-  const roll = p.activeRoll;
+  const live = p.rolls.filter((r: any) => r.status === "open");
+  const chosen = pick ? p.rolls.find((r: any) => r.id === pick) : null;
+  const roll = chosen ?? live[0] ?? null;
   const last = p.rolls.find((r: any) => r.status === "developed");
+  // Live rolls first, then the most recent developed ones.
+  const choices = [...live, ...p.rolls.filter((r: any) => r.status === "developed").slice(0, Math.max(3, 8 - live.length))];
   const here = p.members.filter((m: any) => m.here);
 
   return (
@@ -85,11 +96,35 @@ export function Screen() {
           <span className="avatars">{p.members.slice(-8).map((m: any) => <Avatar key={m.id} name={m.name} color={m.color} />)}</span>
           <b>{p.members.length} in the crew</b>
         </div>
+        {choices.length > 0 && (
+          <div className="scr-pick" role="group" aria-label="Roll on the big screen">
+            <div className="scr-pick-title">On the screen</div>
+            {choices.map((r: any) => (
+              <button key={r.id} type="button" className={`scr-pick-row ${roll?.id === r.id ? "on" : ""}`} aria-pressed={roll?.id === r.id} onClick={() => choose(r.id)}>
+                {r.status === "open" ? <Camera size={18} /> : <Images size={18} />}
+                <span className="scr-pick-name">{r.name}</span>
+                <span className="scr-pick-meta">{r.status === "open" ? "Live" : `${r.shots} photos`}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </aside>
 
       <main className="scr-main">
         {p.hereNow && <div className="here scr-here"><span className="pill live" style={{ background: "rgba(255,255,255,.18)", color: "#fff" }}>Live</span><b>{p.hereNow.count} of you are {p.hereNow.place ? `at ${p.hereNow.place}` : "here"}</b></div>}
-        {roll ? (
+        {roll && roll.status !== "open" ? (
+          <>
+            <div className="scr-roll-name"><Images color="var(--sky)" /><span>{roll.name}</span><span className="pill grey">Developed</span></div>
+            <div>
+              <div className="big-count">{roll.shots}</div>
+              <div className="scr-sub">photos by {roll.shooters} {roll.shooters === 1 ? "person" : "people"}.</div>
+            </div>
+            <div className="scr-actions">
+              <button className="btn scr-btn" onClick={() => replay(roll.id)} disabled={!roll.shots}><Sparkles />Show the photos</button>
+              {!live.length && <button className="btn ghost scr-btn" onClick={startRoll} disabled={busy}><Camera />Start a new roll</button>}
+            </div>
+          </>
+        ) : roll ? (
           <>
             <div className="scr-roll-name"><Camera color="var(--pink)" /><span>{roll.name}</span><span className="pill live">Rolling</span></div>
             <div>

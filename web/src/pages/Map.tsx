@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Check, ChevronRight, Film, ImagePlus, Lock, LockOpen, MapPin, Navigation, Plus, Trash2, UserPlus, X } from "lucide-react";
 import { api, ago, blobToDataUrl, distance, flag, hash, refresh, shrink, toast, vibrate } from "../lib";
-import { Avatar, HereNow, Sheet } from "../ui";
+import { Avatar, HereNow, Reactions, Sheet } from "../ui";
 import { HauntDetails } from "./People";
 
 type Loc = { status: string; start: () => void };
@@ -303,6 +303,7 @@ function DropSheet({ drop, onClose }: { drop: any; onClose: () => void }) {
             {drop.photo && <img src={drop.photo} alt="" style={{ marginTop: 14, borderRadius: 6 }} />}
             <div className="from">— {drop.mine ? "you" : drop.author}, {ago(drop.createdAt)}</div>
           </div>
+          <Reactions kind="drop" id={drop.id} value={drop.reactions} onChange={refresh} />
           <p className="small muted center">{drop.opens ? `${drop.opens} ${drop.opens === 1 ? "friend has" : "friends have"} found this` : "Nobody's found it yet"}</p>
           {drop.mine && <button className="btn danger" onClick={remove}><Trash2 size={18} />Delete drop</button>}
         </div>
