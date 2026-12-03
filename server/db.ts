@@ -74,11 +74,28 @@ async function migrate(db: Db) {
     }
   };
   if (await applied()) return;
+  try {
+    await apply();
+  } catch (e: any) {
+    // Never hang the whole app on setup: report what's in the way, then keep serving.
+    console.error("Database setup didn't finish:", e?.message ?? e);
+    try {
+      const blockers = await db.q(
+        `select pid, state, now() - xact_start as age, left(query, 160) as query from pg_stat_activity
+          where datname = current_database() and pid <> pg_backend_pid() and (state <> 'idle' or xact_start is not null)
+          order by xact_start nulls last limit 10`,
+      );
+      console.error("Database sessions:", JSON.stringify(blockers));
+    } catch {}
+  }
+  async function apply() {
   await db.exec(`begin;
+set local lock_timeout = '10s';
 select pg_advisory_xact_lock(727274001);
 ${text};
 create table if not exists ag_meta (k text primary key, v text not null);
 alter table ag_meta enable row level security;
 insert into ag_meta (k, v) values ('schema', '${version}') on conflict (k) do update set v = excluded.v;
 commit;`);
+  }
 }
