@@ -64,3 +64,14 @@ test("develop times have to be in the future and within 30 days", async () => {
   assert.equal((await p("POST", "/api/rolls", { name: "Old phones", developInHours: 3 })).status, 200, "hours still work");
   assert.equal((await p("GET", "/api/me")).body.rolls[0].perPerson, 27);
 });
+
+test("a roll knows the haunt it was started at, so the map and Haunts tab can show it there", async () => {
+  const p = phone();
+  await p("POST", "/api/groups", { groupName: "Mappers", name: "Max" });
+  await p("POST", "/api/location", { lat: 40.7128, lng: -74.006 });
+  await p("POST", "/api/rolls", { name: "Rooftop" });
+  const w = (await p("GET", "/api/me")).body;
+  assert.equal(w.haunts.length, 1);
+  assert.equal(w.rolls[0].hauntId, w.haunts[0].id);
+  assert.equal(w.haunts[0].rolls, 1);
+});

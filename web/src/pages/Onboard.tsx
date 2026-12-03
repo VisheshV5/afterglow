@@ -21,7 +21,7 @@ export function Welcome() {
       </div>
       <div className="stack">
         <h1 className="hero-title">Your friends. Your spots. <em>One roll.</em></h1>
-        <p className="muted" style={{ fontSize: 17 }}>A shared camera that develops the next morning, notes you can only open in the right place, and a map of everywhere your crew hangs.</p>
+        <p className="muted" style={{ fontSize: 17 }}>A shared camera that develops the next morning or at the end of the trip, notes you can only open in the right place, and a map of everywhere your crew hangs.</p>
       </div>
       <div className="stack">
         <a className="btn block" href="#/create">Start a crew</a>
@@ -217,7 +217,7 @@ export function Setup({ world, loc, onDone }: { world: any; loc: Loc; onDone: ()
         <div className="sealed-card"><Lock size={18} />Develops tomorrow, 10 am</div>
       </div>
     }>
-      Start a roll and the whole crew shoots into it. Nobody sees a single photo until it develops the next morning.
+      Start a roll and the whole crew shoots into it. Nobody sees a single photo until it develops: the next morning, or when the trip is over.
     </Slide>,
     <Slide key="drop" title="Leave notes in real places." art={
       <div className="art-drop">

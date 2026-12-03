@@ -387,15 +387,15 @@ a.item { color: inherit; }
 .toast.good { background: linear-gradient(110deg, var(--green), #1FB58C); }
 
 /* Welcome: confetti behind the stack of prints. */
-.welcome { position: relative; }
+.welcome { position: relative; isolation: isolate; }
 .welcome::before { content: ""; position: absolute; inset: 0 -18px; z-index: -1; pointer-events: none; opacity: 0.9;
   background:
     radial-gradient(circle at 12% 18%, var(--pink) 0 5px, transparent 6px),
     radial-gradient(circle at 86% 12%, var(--sun) 0 7px, transparent 8px),
     radial-gradient(circle at 92% 40%, var(--sky) 0 4px, transparent 5px),
     radial-gradient(circle at 6% 46%, var(--lilac) 0 6px, transparent 7px),
-    radial-gradient(circle at 78% 58%, var(--pink) 0 3px, transparent 4px),
-    radial-gradient(circle at 20% 64%, var(--sun) 0 4px, transparent 5px),
+    radial-gradient(circle at 50% 4%, var(--pink) 0 3px, transparent 4px),
+    radial-gradient(circle at 30% 9%, var(--sun) 0 4px, transparent 5px),
     radial-gradient(ellipse 60% 40% at 80% 25%, rgba(255, 79, 139, 0.12), transparent 70%),
     radial-gradient(ellipse 60% 40% at 15% 40%, rgba(47, 155, 255, 0.12), transparent 70%); }
 .welcome .hero-title em { background: linear-gradient(90deg, var(--green), #1FB58C 40%, var(--sky) 75%, var(--lilac)); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -417,3 +417,67 @@ a.item { color: inherit; }
 .film.long i { width: 7px; height: 11px; }
 input[type="date"].input { appearance: none; -webkit-appearance: none; display: flex; align-items: center; }
 .page .chip[aria-pressed="true"] { background: var(--tone-ink); border-color: var(--tone-ink); }
+
+/* ---------- Haunt cards: everything about a spot, no tap needed ---------- */
+.haunt-card { background: var(--surface); border: 1.5px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.haunt-card.first { border-color: var(--sun-line); box-shadow: 0 6px 18px rgba(255, 194, 46, 0.18); }
+.haunt-card .haunt { padding: 14px 14px 10px 16px; }
+.haunt-details { display: flex; flex-direction: column; gap: 10px; }
+.haunt-card .haunt-details { padding: 0 16px 14px; }
+.haunt-stats { display: flex; flex-wrap: wrap; gap: 6px; }
+.stat { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.stat.sun { background: var(--sun-wash); color: var(--sun-ink); }
+.stat.sky { background: var(--sky-wash); color: var(--sky-ink); }
+.stat.pink { background: var(--pink-wash); color: var(--pink-ink); }
+.haunt-drops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.haunt-drops li { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border-radius: 12px; background: var(--sky-wash); color: var(--sky-ink); font-size: 14px; line-height: 1.35; }
+.haunt-drops li svg { flex: none; margin-top: 2px; }
+.haunt-drops li.open { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); }
+.haunt-drops .note { font-weight: 600; }
+.haunt-drops .by { color: var(--muted); }
+.haunt-rolls { display: flex; flex-direction: column; gap: 6px; }
+.haunt-roll { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border-radius: 14px; background: var(--c-wash, var(--pink-wash)); color: var(--ink); }
+.haunt-roll .thumb { width: 40px; height: 40px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; background: var(--ink); color: var(--pink-line); flex: none; }
+.haunt-roll .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.haunt-roll b { display: block; font-size: 15px; }
+.haunt-roll .tiny { display: block; }
+.haunt-roll:active { transform: scale(0.99); }
+.radar .roll-pulse { fill: var(--pink); opacity: 0.3; transform-box: fill-box; transform-origin: center; animation: pulse 2.4s ease-out infinite; }
+.haunt-card[data-c] .rank { background: var(--c-wash); color: var(--c-ink); box-shadow: inset 0 0 0 1.5px var(--c-line); }
+.haunt-card.first .rank { background: var(--sun); color: var(--sun-ink); box-shadow: inset 0 -3px 0 rgba(110, 74, 0, 0.18); transform: rotate(-4deg); }
+.haunt-card.first .rank::after { content: "★"; position: absolute; top: -9px; right: -7px; font-size: 18px; color: var(--pink); text-shadow: 1px 1px 0 #fff, -1px -1px 0 #fff; }
+@media (prefers-reduced-motion: reduce) { .haunt-card.first .rank { transform: none; } }
+
+/* ---------- Street map (MapLibre + OpenFreeMap) ---------- */
+.realmap { position: relative; height: min(62dvh, 440px); border-radius: var(--r-lg); overflow: hidden; border: 1.5px solid var(--sky-line); background: var(--sky-wash); box-shadow: 0 10px 28px rgba(11, 74, 133, 0.12); }
+.realmap.skeleton { border-color: var(--line); }
+.realmap-canvas, .realmap-canvas.maplibregl-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.realmap-canvas .maplibregl-canvas { outline: none; }
+.realmap .maplibregl-ctrl-attrib { font-size: 10px; border-radius: 10px 0 0 0; }
+.realmap .maplibregl-cooperative-gesture-screen { font-family: var(--font); font-weight: 650; font-size: 17px; background: rgba(13, 31, 20, 0.55); }
+.map-me { position: absolute; right: 12px; top: 12px; width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: #fff; color: var(--sky-ink); box-shadow: 0 4px 14px rgba(13, 31, 20, 0.18); z-index: 2; }
+.map-me:active { transform: scale(0.94); }
+
+.mk-me { width: 22px; height: 22px; border-radius: 50%; background: var(--green); border: 3.5px solid #fff; box-shadow: 0 2px 8px rgba(13, 31, 20, 0.35); position: relative; }
+.mk-me i { position: absolute; inset: -12px; border-radius: 50%; background: rgba(45, 164, 78, 0.28); animation: me-ring 2.4s ease-out infinite; z-index: -1; }
+@keyframes me-ring { from { transform: scale(0.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+
+.mk-haunt { display: flex; align-items: center; gap: 3px; filter: drop-shadow(0 3px 6px rgba(13, 31, 20, 0.2)); }
+.mk-haunt-name { height: 26px; padding: 0 10px 0 8px; border-radius: 999px; background: var(--sun); color: var(--sun-ink); font: 750 12.5px/26px var(--font); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; border: 2px solid #fff; }
+.mk-haunt-name::before { content: "★ "; color: var(--pink); }
+.mk-badge { height: 26px; min-width: 26px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; font: 800 11.5px var(--font); border: 2px solid #fff; }
+.mk-badge span:empty { display: none; }
+.mk-badge.drop { background: #fff; color: var(--sky-ink); border-color: var(--sky); }
+.mk-badge.drop.open { background: var(--green); color: #fff; border-color: #fff; }
+.mk-badge.drop.ready { background: var(--green); color: #fff; border-color: #fff; animation: drop-bob 1.4s ease-in-out infinite; }
+.mk-badge.roll { background: var(--pink-wash); color: var(--pink-ink); border-color: var(--pink); }
+.mk-badge.roll.live { background: var(--pink); color: #fff; border-color: #fff; animation: wiggle 1.8s ease-in-out infinite; }
+.mk-drop { width: 34px; height: 34px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: grid; place-items: center; background: #fff; color: var(--sky-ink); border: 2.5px solid var(--sky); box-shadow: 0 4px 10px rgba(13, 31, 20, 0.25); }
+.mk-drop > span { transform: rotate(45deg); display: grid; }
+.mk-drop.open { background: var(--green); border-color: #fff; color: #fff; }
+.mk-drop.ready { background: var(--green); border-color: #fff; color: #fff; animation: drop-bob 1.4s ease-in-out infinite; }
+@keyframes drop-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+.mk-drop:focus-visible, .mk-haunt button:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .mk-me i, .mk-badge, .mk-drop.ready { animation: none; } }
+.mk-drop-wrap { padding: 0 0 6px; }
+.haunt-drops li.tap { cursor: pointer; } .haunt-drops li.tap:active { transform: scale(0.99); }

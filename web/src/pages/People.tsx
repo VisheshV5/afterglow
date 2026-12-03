@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { ArrowRight, Bell, BellOff, Check, ChevronDown, ChevronRight, Copy, Ghost, LogOut, MapPin, Monitor, Pencil, Plus, QrCode, Share2, Smartphone } from "lucide-react";
+import { ArrowRight, Bell, BellOff, CalendarDays, Camera, Check, ChevronDown, ChevronRight, Copy, Film, Ghost, Lock, LockOpen, LogOut, Mail, MapPin, Monitor, Pencil, Plus, QrCode, Share2, Smartphone } from "lucide-react";
 import { api, distance, refresh, shortDate, toast, ago, usePushState, enablePush, disablePush } from "../lib";
 import { Avatar, HereNow, Sheet } from "../ui";
 import { LocPill } from "./Map";
@@ -13,22 +13,64 @@ export function Haunts({ world }: { world: any }) {
       <p className="muted" style={{ marginTop: -10 }}>The places {world.group.name} keeps coming back to. A visit counts when 3 or more of you are there, or someone starts a roll.</p>
       <HereNow world={world} />
       {world.haunts.length ? (
-        <div className="list">
+        <div className="stack">
           {world.haunts.map((h: any, i: number) => (
-            <button key={h.id} className={`haunt item ${i === 0 ? "top" : ""}`} data-c={i % 5} onClick={() => setEdit(h)}>
-              <span className="rank"><span><b>{h.visits}</b><br /><small>{h.visits === 1 ? "visit" : "visits"}</small></span></span>
-              <span className="grow">
-                <span className="nm">{h.name}</span>
-                <div className="meta">Since {shortDate(h.firstVisit)} · last {ago(h.lastVisit)}</div>
-                <div className="meta">{[h.drops && `${h.drops} ${h.drops === 1 ? "drop" : "drops"}`, h.rolls && `${h.rolls} ${h.rolls === 1 ? "roll" : "rolls"}`, h.distance != null && `${distance(h.distance)} away`].filter(Boolean).join(" · ")}</div>
-              </span>
-            </button>
+            <article key={h.id} className={`haunt-card ${i === 0 ? "first" : ""}`} data-c={i % 5}>
+              <div className="haunt">
+                <span className="rank"><span><b>{h.visits}</b><br /><small>{h.visits === 1 ? "visit" : "visits"}</small></span></span>
+                <span className="grow">
+                  <span className="nm">{h.name}</span>
+                  <div className="meta">{[h.distance != null && `${distance(h.distance)} away`, `last together ${ago(h.lastVisit)}`].filter(Boolean).join(" · ")}</div>
+                </span>
+                <button className="icon-btn sm" onClick={() => setEdit(h)} aria-label={`Rename ${h.name}`}><Pencil size={15} /></button>
+              </div>
+              <HauntDetails h={h} world={world} />
+            </article>
           ))}
         </div>
       ) : (
         <div className="card mint stack"><div className="h2">No haunts yet</div><p className="small muted">Start a roll or hang out with 2+ friends somewhere and it'll show up here.</p></div>
       )}
       {edit && <HauntSheet h={edit} onClose={() => setEdit(null)} />}
+    </div>
+  );
+}
+
+/** What happened at a haunt, shown right on the card: visits, drops and rolls. */
+export function HauntDetails({ h, world, onGo, onDrop }: { h: any; world: any; onGo?: () => void; onDrop?: (id: string) => void }) {
+  const drops = world.drops.filter((d: any) => d.hauntId === h.id);
+  const rolls = world.rolls.filter((r: any) => r.hauntId === h.id);
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  return (
+    <div className="haunt-details">
+      <div className="haunt-stats">
+        <span className="stat sun"><CalendarDays size={14} />{onGo ? `${n(h.visits, "visit", "visits")} since` : "Coming here since"} {shortDate(h.firstVisit)}</span>
+        {drops.length > 0 && <span className="stat sky"><Mail size={14} />{n(drops.length, "drop", "drops")}</span>}
+        {rolls.length > 0 && <span className="stat pink"><Film size={14} />{n(rolls.length, "roll", "rolls")}</span>}
+      </div>
+      {drops.length > 0 && (
+        <ul className="haunt-drops">
+          {drops.map((d: any) => (
+            <li key={d.id} className={`${d.unlocked ? "open" : ""} ${onDrop ? "tap" : ""}`} onClick={onDrop && (() => onDrop(d.id))} role={onDrop ? "button" : undefined} tabIndex={onDrop ? 0 : undefined}>
+              {d.unlocked ? <LockOpen size={15} /> : <Lock size={15} />}
+              <span className="grow">
+                {d.unlocked && d.note ? <span className="note">“{d.note}”</span> : <span className="note">{d.canOpen ? "You’re here. Open it!" : "Sealed note"}</span>}
+                <span className="by"> {d.mine ? "you" : d.author}, {ago(d.createdAt)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rolls.length > 0 && (
+        <div className="haunt-rolls">
+          {rolls.map((r: any, i: number) => (
+            <a key={r.id} href={`#/roll/${r.id}`} onClick={onGo} className="haunt-roll" data-c={(i + 1) % 5}>
+              <span className="thumb">{r.cover ? <img src={r.cover} alt="" loading="lazy" /> : r.status === "open" ? <Camera size={18} /> : <Film size={18} />}</span>
+              <span className="grow"><b>{r.name}</b><span className="tiny muted">{r.status === "open" ? "Rolling now" : `${r.shots} photos · ${shortDate(r.developedAt ?? r.createdAt)}`}</span></span>
+            </a>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -51,11 +93,6 @@ function HauntSheet({ h, onClose }: { h: any; onClose: () => void }) {
         <div className="stack" style={{ gap: 4 }}>
           <h2 className="title" style={{ fontSize: 28 }}>{h.name}</h2>
           <p className="muted">{h.visits} visits since {shortDate(h.firstVisit)}</p>
-        </div>
-        <div className="row" style={{ gap: 10 }}>
-          {[[h.visits, "visits"], [h.drops, "drops"], [h.rolls, "rolls"]].map(([n, l]) => (
-            <div key={l} className="card grow center" style={{ padding: 12 }}><div style={{ fontSize: 26, fontWeight: 800 }}>{n}</div><div className="tiny muted">{l}</div></div>
-          ))}
         </div>
         <div className="field">
           <label className="label" htmlFor="hn"><Pencil size={14} /> Rename</label>

@@ -282,7 +282,7 @@ export function createApp(ctx: Ctx) {
       hereNow: here && { count: here.count, place: here.place, includesMe: here.memberIds.includes(me.id) },
       rolls: rolls.map((r) => ({
         id: r.id, name: r.name, status: r.status, developsAt: r.develops_at, developedAt: r.developed_at, createdAt: r.created_at,
-        shots: r.shots, shooters: r.shooters, mine: r.mine, perPerson: r.shots_per_person, left: Math.max(0, r.shots_per_person - r.mine), isHost: r.host_id === me.id,
+        shots: r.shots, shooters: r.shooters, mine: r.mine, perPerson: r.shots_per_person, left: Math.max(0, r.shots_per_person - r.mine), isHost: r.host_id === me.id, hauntId: r.haunt_id,
         cover: r.cover ? `/api/shots/${r.cover}` : null,
       })),
       drops,

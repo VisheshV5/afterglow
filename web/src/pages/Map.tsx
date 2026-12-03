@@ -1,9 +1,27 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Check, ChevronRight, Film, ImagePlus, Lock, LockOpen, MapPin, Navigation, Plus, Trash2, UserPlus, X } from "lucide-react";
 import { api, ago, blobToDataUrl, distance, flag, hash, refresh, shrink, toast, vibrate } from "../lib";
 import { Avatar, HereNow, Sheet } from "../ui";
+import { HauntDetails } from "./People";
 
 type Loc = { status: string; start: () => void };
+
+// The street map loads on its own; phones that can't draw it (no WebGL) keep the radar.
+const RealMap = lazy(() => import("./RealMap"));
+const canDrawMap = (() => {
+  let ok: boolean | null = null;
+  return () => {
+    if (ok === null) {
+      try {
+        const c = document.createElement("canvas");
+        ok = !!(c.getContext("webgl2") || c.getContext("webgl"));
+      } catch {
+        ok = false;
+      }
+    }
+    return ok;
+  };
+})();
 
 // Position relative to me, in meters (east, north).
 function rel(me: any, lat: number, lng: number) {
@@ -24,6 +42,11 @@ function Radar({ world, onPick }: { world: any; onPick: (k: string, id: string) 
     return all;
   }, [world, me.lat, me.lng]);
   if (!items) return null;
+  // Rolls sit at the haunt they were started at (never at anyone's exact shot spot).
+  const rollSpots = items
+    .filter((i: any) => i.kind === "haunt")
+    .map((h: any) => ({ h, rolls: world.rolls.filter((r: any) => r.hauntId === h.id) }))
+    .filter((x: any) => x.rolls.length);
   const far = Math.min(20000, Math.max(400, ...items.map((i: any) => i.d * 1.12)));
   const k = (d: number) => (R * Math.log(1 + d / 30)) / Math.log(1 + far / 30);
   const pos = (i: any) => {
@@ -72,6 +95,24 @@ function Radar({ world, onPick }: { world: any; onPick: (k: string, id: string) 
             </g>
           );
         })}
+        {rollSpots.map(({ h, rolls }) => {
+          const p = pos(h);
+          const open = rolls.some((r: any) => r.status === "open");
+          return (
+            <g key={"r" + h.id} className="pin" onClick={() => onPick("rolls", h.id)} transform={`translate(${Math.min(388, p.x + 27)},${p.y})`} aria-label={`${rolls.length} ${rolls.length === 1 ? "roll" : "rolls"} at ${h.h.name}`}>
+              {open && <circle r="12" className="roll-pulse" />}
+              <circle r="12" fill={open ? "#FF4F8B" : "#FFE5EE"} stroke={open ? "#fff" : "#FF4F8B"} strokeWidth="2.2" />
+              <rect x="-5.5" y="-4.5" width="11" height="9" rx="1.6" fill="none" stroke={open ? "#fff" : "#8A1240"} strokeWidth="1.6" />
+              <path d="M-2 -4.5v9M2 -4.5v9" stroke={open ? "#fff" : "#8A1240"} strokeWidth="1.2" />
+              {rolls.length > 1 && (
+                <g transform="translate(10,-9)">
+                  <circle r="7" fill="#8A1240" stroke="#fff" strokeWidth="1.5" />
+                  <text y="3" textAnchor="middle" fontSize="9" fontWeight="800" fill="#fff">{rolls.length}</text>
+                </g>
+              )}
+            </g>
+          );
+        })}
         {friends.map((m: any, idx: number) => {
           // Friends' exact spots aren't sent; place them on their distance ring, spread out.
           const r = k(m.distance), a = (idx * 2.4) % (Math.PI * 2);
@@ -106,11 +147,18 @@ export function MapPage({ world, loc }: { world: any; loc: Loc }) {
       {!hasLoc && <LocationCard loc={loc} />}
       {hasLoc && (
         <>
-          <Radar world={world} onPick={(k, id) => setPick({ k, id })} />
+          {canDrawMap() ? (
+            <Suspense fallback={<div className="realmap skeleton" />}>
+              <RealMap world={world} onPick={(k, id) => setPick({ k, id })} />
+            </Suspense>
+          ) : (
+            <Radar world={world} onPick={(k, id) => setPick({ k, id })} />
+          )}
           <div className="legend">
             <span><i className="dot" style={{ background: "#fff", border: "2px solid #2F9BFF" }} />Locked drop</span>
             <span><i className="dot" style={{ background: "#2DA44E" }} />Opened</span>
             <span><i className="dot" style={{ background: "#FFC22E" }} />Haunt</span>
+            {world.rolls.some((r: any) => r.hauntId) && <span><i className="dot" style={{ background: "#FF4F8B" }} />Roll</span>}
           </div>
         </>
       )}
@@ -138,13 +186,16 @@ export function MapPage({ world, loc }: { world: any; loc: Loc }) {
         )}
       </section>
       {pick?.k === "drop" && <DropSheet drop={world.drops.find((d: any) => d.id === pick.id)} onClose={() => setPick(null)} />}
-      {pick?.k === "haunt" && (() => {
+      {(pick?.k === "haunt" || pick?.k === "rolls") && (() => {
         const h = world.haunts.find((x: any) => x.id === pick.id);
         return h ? (
           <Sheet onClose={() => setPick(null)} label={h.name}>
-            <div className="stack" style={{ paddingTop: 6 }}>
-              <h2 className="title" style={{ fontSize: 26 }}>{h.name}</h2>
-              <p className="muted">{h.visits} visits together · {distance(h.distance)} away</p>
+            <div className="stack-lg" style={{ paddingTop: 6 }}>
+              <div className="stack" style={{ gap: 4 }}>
+                <h2 className="title" style={{ fontSize: 26 }}>{h.name}</h2>
+                <p className="muted">{distance(h.distance)} away · last together {ago(h.lastVisit)}</p>
+              </div>
+              <HauntDetails h={h} world={world} onGo={() => setPick(null)} onDrop={(id) => setPick({ k: "drop", id })} />
               <a className="btn ghost" href="#/haunts" onClick={() => setPick(null)}>See all haunts</a>
             </div>
           </Sheet>
