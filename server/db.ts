@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,7 +55,30 @@ export async function openDb(opts: { url?: string; dir?: string | null; schema?:
       close: () => pg.close(),
     };
   }
-  await db.exec(fs.readFileSync(SCHEMA, "utf8"));
-  await db.exec(ADOPT_ORPHANS);
+  await migrate(db);
   return db;
+}
+
+// Bring the tables up to date. On Vercel many copies of the server can cold-start at once,
+// and running the schema in all of them at the same time deadlocks Postgres. So: skip it
+// when this exact schema has already been applied, and otherwise let one copy at a time
+// apply it (a transaction-scoped advisory lock, which also works through Supabase's pooler).
+async function migrate(db: Db) {
+  const text = fs.readFileSync(SCHEMA, "utf8") + "\n" + ADOPT_ORPHANS;
+  const version = crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
+  const applied = async () => {
+    try {
+      return (await db.q<{ v: string }>("select v from ag_meta where k = 'schema'"))[0]?.v === version;
+    } catch {
+      return false; // first run: no ag_meta yet
+    }
+  };
+  if (await applied()) return;
+  await db.exec(`begin;
+select pg_advisory_xact_lock(727274001);
+${text};
+create table if not exists ag_meta (k text primary key, v text not null);
+alter table ag_meta enable row level security;
+insert into ag_meta (k, v) values ('schema', '${version}') on conflict (k) do update set v = excluded.v;
+commit;`);
 }
