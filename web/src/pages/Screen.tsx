@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Camera, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Camera, Sparkles, X } from "lucide-react";
 import { api, flag, toast, useLiveEvent } from "../lib";
 import { Avatar, Flash, Logo, Print, flash } from "../ui";
 
@@ -69,40 +69,45 @@ export function Screen() {
   return (
     <div className="screen">
       <Flash />
-      <aside className="stack-lg">
-        <Logo size={36} />
-        <div className="qr-card stack">
-          {qr && <img src={qr} alt="Scan to join" />}
-          <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.02em" }}>Scan to join {p.group.name}</div>
-          <div className="muted">or enter code <b style={{ color: "var(--ink)", letterSpacing: "0.08em" }}>{p.group.code}</b></div>
+      <aside className="scr-side">
+        <div className="scr-top">
+          <Logo size={36} />
+          <a className="icon-btn scr-back" href="#/map" aria-label="Back to the app"><ArrowLeft size={20} /></a>
         </div>
-        <div className="row" style={{ gap: 12 }}>
+        <div className="qr-card">
+          {qr && <img src={qr} alt="Scan to join" />}
+          <div className="qr-title">Scan to join {p.group.name}</div>
+          <div className="muted qr-code-line">or enter code <b>{p.group.code}</b></div>
+        </div>
+        {/* On a phone there's nothing to scan: just the code. */}
+        <div className="scr-join">Join code <b>{p.group.code}</b></div>
+        <div className="scr-crew">
           <span className="avatars">{p.members.slice(-8).map((m: any) => <Avatar key={m.id} name={m.name} color={m.color} />)}</span>
-          <b style={{ fontSize: 20 }}>{p.members.length} in the crew</b>
+          <b>{p.members.length} in the crew</b>
         </div>
       </aside>
 
-      <main className="stack-lg" style={{ justifyContent: "center" }}>
-        {p.hereNow && <div className="here" style={{ fontSize: 22, padding: "18px 22px" }}><span className="pill live" style={{ background: "rgba(255,255,255,.18)", color: "#fff" }}>Live</span><b style={{ fontSize: 26 }}>{p.hereNow.count} of you are {p.hereNow.place ? `at ${p.hereNow.place}` : "here"}</b></div>}
+      <main className="scr-main">
+        {p.hereNow && <div className="here scr-here"><span className="pill live" style={{ background: "rgba(255,255,255,.18)", color: "#fff" }}>Live</span><b>{p.hereNow.count} of you are {p.hereNow.place ? `at ${p.hereNow.place}` : "here"}</b></div>}
         {roll ? (
           <>
-            <div className="row" style={{ gap: 12 }}><Camera size={30} color="var(--green)" /><span style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.02em" }}>{roll.name}</span><span className="pill live">Rolling</span></div>
+            <div className="scr-roll-name"><Camera color="var(--pink)" /><span>{roll.name}</span><span className="pill live">Rolling</span></div>
             <div>
               <div key={bump} className={`big-count ${bump ? "bump" : ""}`}>{roll.shots}</div>
-              <div style={{ fontSize: 28, fontWeight: 650, color: "var(--muted)", marginTop: 10 }}>photos on the roll. Nobody's seen a single one.</div>
+              <div className="scr-sub">photos on the roll. Nobody's seen a single one.</div>
             </div>
             <div className="ticker">
               {ticks.map((t) => <div key={t.id} className="tick"><Avatar name={t.by} color={t.color} />{t.by} took a photo</div>)}
             </div>
-            {roll.isHost && <button className="btn" style={{ height: 68, fontSize: 22, alignSelf: "flex-start", padding: "0 34px" }} onClick={develop} disabled={busy || !roll.shots}><Sparkles />Develop the roll</button>}
+            {roll.isHost && <button className="btn scr-btn" onClick={develop} disabled={busy || !roll.shots}><Sparkles />Develop the roll</button>}
           </>
         ) : (
           <div className="stack-lg">
-            <h1 style={{ fontSize: 72, fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.95, fontStretch: "85%" }}>Join, then shoot<br />anything tonight.</h1>
-            <p style={{ fontSize: 26, color: "var(--muted)" }}>Every photo goes on one shared roll. Nobody sees anything until we develop it.</p>
-            <div className="row" style={{ gap: 12 }}>
-              <button className="btn" style={{ height: 64, fontSize: 21, padding: "0 30px" }} onClick={startRoll} disabled={busy}><Camera />Start tonight's roll</button>
-              {last && <button className="btn ghost" style={{ height: 64, fontSize: 19 }} onClick={() => replay(last.id)}>Show {last.name}</button>}
+            <h1 className="scr-title">Join, then shoot<br />anything tonight.</h1>
+            <p className="scr-sub">Every photo goes on one shared roll. Nobody sees anything until we develop it.</p>
+            <div className="scr-actions">
+              <button className="btn scr-btn" onClick={startRoll} disabled={busy}><Camera />Start tonight's roll</button>
+              {last && <button className="btn ghost scr-btn" onClick={() => replay(last.id)}>Show {last.name}</button>}
             </div>
           </div>
         )}
@@ -113,7 +118,7 @@ export function Screen() {
           <div className="row between">
             <div>
               <h1>{finale.name}</h1>
-              <p style={{ fontSize: 24, color: "var(--mint)", fontWeight: 650 }}>{finale.shots.length} photos by {new Set(finale.shots.map((s: any) => s.by)).size} people</p>
+              <p className="darkroom-sub">{finale.shots.length} photos by {new Set(finale.shots.map((s: any) => s.by)).size} people</p>
             </div>
             <button className="icon-btn" style={{ background: "rgba(255,255,255,.1)", borderColor: "rgba(255,255,255,.2)", color: "#fff" }} onClick={() => setFinale(null)} aria-label="Close"><X /></button>
           </div>

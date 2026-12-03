@@ -489,3 +489,48 @@ input[type="date"].input { appearance: none; -webkit-appearance: none; display: 
 .map-key .mk-haunt-name.key::before { content: "★"; }
 .key-me { width: 13px; height: 13px; border-radius: 50%; background: var(--green); border: 2.5px solid #fff; box-shadow: 0 0 0 3px rgba(45, 164, 78, 0.25), 0 1px 3px rgba(13, 31, 20, 0.3); display: inline-block; }
 .mk-drop-label { font: 700 11.5px var(--font); color: var(--sky-ink); background: rgba(255, 255, 255, 0.9); padding: 2px 7px; border-radius: 999px; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Big screen: projector first, and a real phone layout ---------- */
+.scr-side { display: flex; flex-direction: column; gap: 22px; }
+.scr-top { display: flex; align-items: center; justify-content: space-between; }
+.scr-main { display: flex; flex-direction: column; gap: 22px; justify-content: center; min-width: 0; }
+.screen .qr-card { display: flex; flex-direction: column; gap: 14px; }
+.qr-title { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.qr-code-line b { color: var(--ink); letter-spacing: 0.08em; }
+.scr-join { display: none; }
+.scr-crew { display: flex; align-items: center; gap: 12px; font-size: 20px; }
+.scr-here { font-size: 22px; padding: 18px 22px; }
+.scr-here b { font-size: 26px; }
+.scr-roll-name { display: flex; align-items: center; gap: 12px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+.scr-roll-name svg { width: 30px; height: 30px; flex: none; }
+.scr-sub { font-size: 26px; font-weight: 600; color: var(--muted); margin-top: 10px; }
+.scr-title { font-size: 72px; font-weight: 800; letter-spacing: -0.045em; line-height: 0.95; font-stretch: 85%; }
+.scr-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.scr-btn { height: 64px; font-size: 21px; padding: 0 30px; align-self: flex-start; }
+.darkroom-sub { font-size: 24px; color: var(--mint); font-weight: 650; }
+
+@media (max-width: 760px) {
+  .screen { display: flex; flex-direction: column; gap: 22px; padding: calc(var(--safe-t) + 16px) 18px calc(var(--safe-b) + 28px); }
+  .screen .qr-card { display: none; }
+  .scr-side { gap: 14px; }
+  .scr-join { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: var(--r); background: var(--lilac-wash); border: 1.5px solid var(--lilac-line); color: var(--lilac-ink); font-weight: 650; font-size: 15px; }
+  .scr-join b { font-size: 26px; font-weight: 800; letter-spacing: 0.1em; color: var(--ink); }
+  .scr-crew { font-size: 16px; }
+  .scr-crew .avatar { width: 32px; height: 32px; font-size: 13px; }
+  .scr-main { gap: 16px; justify-content: flex-start; }
+  .scr-here { font-size: 16px; padding: 14px 16px; }
+  .scr-here b { font-size: 18px; }
+  .scr-roll-name { font-size: 22px; flex-wrap: wrap; }
+  .scr-roll-name svg { width: 24px; height: 24px; }
+  .screen .big-count { font-size: clamp(96px, 34vw, 150px); }
+  .scr-sub { font-size: 17px; margin-top: 6px; }
+  .scr-title { font-size: clamp(36px, 11vw, 46px); }
+  .screen .tick { font-size: 16px; }
+  .screen .tick .avatar { width: 30px; height: 30px; font-size: 13px; }
+  .scr-actions { flex-direction: column; }
+  .scr-btn { height: 54px; font-size: 17px; width: 100%; align-self: stretch; }
+  .darkroom { padding: calc(var(--safe-t) + 20px) 18px 48px; }
+  .darkroom h1 { font-size: 34px; }
+  .darkroom-sub { font-size: 16px; }
+  .darkroom .wall { grid-template-columns: repeat(2, 1fr); gap: 18px 12px; margin-top: 20px; }
+}
